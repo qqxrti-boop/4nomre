@@ -9,7 +9,7 @@ import {
   UploadCloud, Download, History, Settings, MessageSquare,
   BarChart3, ArrowLeft, Pencil, Trash2, CheckCircle2, Printer,
   Layers, Plus, ExternalLink, Share2, X, GraduationCap, Award, Menu,
-  Search, RefreshCw, TrendingUp, BookOpen
+  Search, RefreshCw, TrendingUp, BookOpen, Eye, Sliders, Database, Upload
 } from 'lucide-react';
 
 export default function DedicatedAdminPanel() {
