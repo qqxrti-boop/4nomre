@@ -6,19 +6,18 @@ import * as XLSX from 'xlsx';
 import { supabase, formatDuration } from '../../lib/supabase';
 import {
   ShieldCheck, LogOut, LockKeyhole, CalendarDays, Users,
-  UploadCloud, Download, Building2, History, Settings, MessageSquare,
-  BarChart3, ArrowLeft, Pencil, Trash2, Eye, EyeOff, CheckCircle2, Printer,
+  UploadCloud, Download, History, Settings, MessageSquare,
+  BarChart3, ArrowLeft, Pencil, Trash2, CheckCircle2, Printer,
   Layers, Plus, ExternalLink, Share2, X, GraduationCap, Award, Menu
 } from 'lucide-react';
 
 export default function DedicatedAdminPanel() {
   const router = useRouter();
   const [profile, setProfile] = useState(null);
-  const [tab, setTab] = useState('stats'); // stats | quality | locks | messages | classes | ksq | audit | users | services | schools | settings
+  const [tab, setTab] = useState('stats'); // stats | quality | locks | messages | classes | ksq | audit | users | services | settings
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const [schools, setSchools] = useState([]);
-  const [selectedSchoolId, setSelectedSchoolId] = useState('');
   const [submissions, setSubmissions] = useState([]);
   const [students, setStudents] = useState([]);
   const [ksqPeriods, setKsqPeriods] = useState([]);
@@ -38,7 +37,6 @@ export default function DedicatedAdminPanel() {
   const [unlockHours, setUnlockHours] = useState({});
 
   // Quality & Quantity filters
-  const [qSchool, setQSchool] = useState('');
   const [qClass, setQClass] = useState('ALL');
   const [qSubject, setQSubject] = useState('ALL');
 
@@ -66,22 +64,17 @@ export default function DedicatedAdminPanel() {
   const [resKsqId, setResKsqId] = useState('ALL');
   const [showResultsModal, setShowResultsModal] = useState(false);
 
-  // School CRUD
-  const [schoolFormId, setSchoolFormId] = useState(null);
-  const [schoolName, setSchoolName] = useState('');
-  const [schoolCode, setSchoolCode] = useState('');
-
   const [siteSettings, setSiteSettings] = useState({
-    hero_badge: 'Quba Məktəbləri Qiymətləndirmə Platforması',
+    hero_badge: '4 Nömrəli Məktəb-Lisey Qiymətləndirmə Portalı',
     hero_title_1: 'Şəffaf Qiymətləndirmə,',
     hero_title_2: 'Güclü Gələcək!',
-    hero_subtitle: '2–11-ci siniflər üzrə KSQ və BSQ ballarının elektron daxil edilməsi, avtomatik yarımillik hesablama və UTİS inteqrasiyası tək mərkəzdə.',
+    hero_subtitle: 'Quba şəhər Hikmət Hüseynov adına 4 nömrəli humanitar fənnlər təmayüllü məktəb-lisey üzrə 2–11-ci siniflərin KSQ və BSQ ballarının elektron daxil edilməsi və analitikası.',
     card1_title: 'UTİS Excel',
     card2_title: 'KSQ & BSQ',
     card3_title: '24 Saat Nəzarət',
     menu_stats: 'Statistika',
     menu_my_info: 'Məlumatlarım',
-    menu_ksq: 'KSQ / BSQ Daxil et',
+    menu_ksq: 'Təsdiq edilmiş KSQ-lər',
     menu_services: 'Xidmətlər',
     menu_admin: 'Admin Panel',
   });
@@ -103,10 +96,6 @@ export default function DedicatedAdminPanel() {
       return router.push('/dashboard');
     }
     setProfile(prof);
-    if (prof.role !== 'administrator' && prof.school_id) {
-      setSelectedSchoolId(prof.school_id);
-      setQSchool(prof.school_id);
-    }
     await refreshAll();
   }
 
@@ -190,8 +179,7 @@ export default function DedicatedAdminPanel() {
   const qFilteredScores = allScores.filter((sc) => {
     if (sc.is_absent || !sc.grade) return false;
     const schId = sc.ksq_submissions?.school_id || sc.students?.school_id;
-    if (!isSuper && profile?.school_id && schId !== profile.school_id) return false;
-    if (isSuper && qSchool !== 'ALL' && schId !== qSchool) return false;
+    if (!isSuper && profile?.school_id && schId && schId !== profile.school_id) return false;
     const c = sc.ksq_submissions?.class_name || sc.students?.class_name;
     if (qClass !== 'ALL' && c !== qClass) return false;
     if (qSubject !== 'ALL' && sc.ksq_submissions?.subject !== qSubject) return false;
@@ -267,7 +255,7 @@ export default function DedicatedAdminPanel() {
 
   async function addBsqPeriod(e) {
     e.preventDefault();
-    if (!targetSchoolForCreate) return setStatusMsg('Əvvəlcə məktəb seçin.');
+    if (!targetSchoolForCreate) return setStatusMsg('Məktəb məlumatı tapılmadı (QUBA-04).');
     const { error } = await supabase.from('ksq_periods').insert({
       title: bsqTitle.trim(),
       ksq_date: bsqDate,
@@ -295,36 +283,6 @@ export default function DedicatedAdminPanel() {
     await refreshAll();
   }
 
-  async function updateUserSchool(userId, schoolId) {
-    await supabase.from('profiles').update({ school_id: schoolId || null }).eq('id', userId);
-    setStatusMsg('Məktəb yeniləndi.');
-    await refreshAll();
-  }
-
-  async function saveSchool(e) {
-    e.preventDefault();
-    if (schoolFormId) {
-      await supabase.from('schools').update({ name: schoolName.trim(), code: schoolCode.trim() || null }).eq('id', schoolFormId);
-      setStatusMsg('Məktəb yeniləndi!');
-    } else {
-      await supabase.from('schools').insert({ name: schoolName.trim(), code: schoolCode.trim() || null });
-      setStatusMsg('Yeni məktəb əlavə edildi!');
-    }
-    setSchoolFormId(null); setSchoolName(''); setSchoolCode('');
-    await refreshAll();
-  }
-
-  async function toggleSchoolVisibility(s) {
-    await supabase.from('schools').update({ show_in_registration: s.show_in_registration === false }).eq('id', s.id);
-    await refreshAll();
-  }
-
-  async function deleteSchool(id) {
-    await supabase.from('schools').delete().eq('id', id);
-    if (selectedSchoolId === id) setSelectedSchoolId('ALL');
-    await refreshAll();
-  }
-
   async function addService(e) {
     e.preventDefault();
     const { error } = await supabase.from('services').insert({
@@ -343,7 +301,7 @@ export default function DedicatedAdminPanel() {
 
   async function saveSchoolClass(e) {
     e.preventDefault();
-    if (!targetSchoolForCreate) return setStatusMsg('Əvvəlcə məktəb seçin.');
+    if (!targetSchoolForCreate) return setStatusMsg('Məktəb məlumatı tapılmadı (QUBA-04).');
     if (clsEditId) {
       const { error } = await supabase.from('school_classes').update({
         grade_level: Number(clsGrade), section_index: clsIndex.trim().toLowerCase(),
@@ -362,7 +320,7 @@ export default function DedicatedAdminPanel() {
   }
 
   async function seedStandardClassesForSchool() {
-    if (!targetSchoolForCreate) return setStatusMsg('Əvvəlcə yuxarıdan məktəb seçin.');
+    if (!targetSchoolForCreate) return setStatusMsg('Məktəb məlumatı tapılmadı (QUBA-04).');
     const rows = [];
     for (let g = 2; g <= 11; g++) {
       for (const idx of ['a', 'b']) {
@@ -371,7 +329,7 @@ export default function DedicatedAdminPanel() {
     }
     const { error } = await supabase.from('school_classes').upsert(rows, { onConflict: 'school_id,grade_level,section_index' });
     if (error) return setStatusMsg(error.message);
-    setStatusMsg('2–11-ci siniflər (a, b indeksləri ilə) seçilmiş məktəbə əlavə edildi!');
+    setStatusMsg('2–11-ci siniflər (a, b indeksləri ilə) məktəbə əlavə edildi!');
     await refreshAll();
   }
 
@@ -382,7 +340,7 @@ export default function DedicatedAdminPanel() {
 
   async function saveStudent(e) {
     e.preventDefault();
-    if (!targetSchoolForCreate) return setStatusMsg('Əvvəlcə məktəb seçin.');
+    if (!targetSchoolForCreate) return setStatusMsg('Məktəb məlumatı tapılmadı (QUBA-04).');
     const payload = {
       school_id: targetSchoolForCreate, utis_code: studUtis.trim(), full_name: studName.trim(),
       class_name: studClass.trim().toLowerCase(), section: studSection,
@@ -498,7 +456,7 @@ export default function DedicatedAdminPanel() {
 
       <div className="flex-1 flex max-w-7xl w-full mx-auto">
         {/* Left Admin Sidebar */}
-        <aside className={`no-print ${sidebarOpen ? 'fixed top-24 bottom-0 left-0 z-40 block' : 'hidden'} lg:block w-64 shrink-0 bg-slate-900 text-white p-4 space-y-1.5 overflow-y-auto`}>
+        <aside className={`no-print ${sidebarOpen ? 'fixed top-14 bottom-0 left-0 z-40 block' : 'hidden'} lg:block w-64 shrink-0 bg-slate-900 text-white p-4 space-y-1.5 overflow-y-auto`}>
           {sideBtn('stats', 'Statistika & Diaqramlar', BarChart3)}
           {sideBtn('quality', 'Keyfiyyət, Kəmiyyət, Orta Bal', Award)}
           {sideBtn('classes', 'Siniflər & Şagirdlər', GraduationCap)}
@@ -609,15 +567,15 @@ export default function DedicatedAdminPanel() {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h2 className="text-lg font-bold text-slate-900">Keyfiyyət, Kəmiyyət və Orta Bal</h2>
-                    <p className="text-xs text-slate-500">Məktəb, sinif və fənn üzrə filtr seçərək rəsmi göstəricilərə baxın</p>
+                    <p className="text-xs text-slate-500">Sinif və fənn üzrə filtr seçərək rəsmi göstəricilərə baxın</p>
                   </div>
                   <button onClick={() => window.print()} className="no-print px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5">
                     <Printer className="w-4 h-4" /> Çap / PDF
                   </button>
                 </div>
 
-                {/* Filters: School, Class, Subject */}
-                <div className="no-print grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {/* Filters: Class, Subject */}
+                <div className="no-print grid grid-cols-1 sm:grid-cols-2 gap-3">
 
                   <select value={qClass} onChange={(e) => setQClass(e.target.value)} className="border rounded-xl px-3 py-2 text-xs bg-white font-medium">
                     <option value="ALL">Bütün siniflər</option>
@@ -789,7 +747,6 @@ export default function DedicatedAdminPanel() {
               <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="bg-slate-50 border-b text-xs text-slate-600 uppercase">
-                    {isSuper && <th className="py-3 px-4">Məktəb</th>}
                     <th className="py-3 px-4">Müəllim</th>
                     <th className="py-3 px-4">Fənn / Sinif</th>
                     <th className="py-3 px-4">Qiymətləndirmə</th>
@@ -803,7 +760,6 @@ export default function DedicatedAdminPanel() {
                     const locked = s.confirmed_at && nowMs > untilMs;
                     return (
                       <tr key={s.id}>
-                        {isSuper && <td className="py-3 px-4 text-xs text-slate-500">{s.schools?.name || '—'}</td>}
                         <td className="py-3 px-4 font-medium">{s.profiles?.full_name}</td>
                         <td className="py-3 px-4">{s.subject} • <strong>{s.class_name}</strong></td>
                         <td className="py-3 px-4">[{s.ksq_periods?.eval_type || 'KSQ'}] {s.ksq_periods?.title}</td>
@@ -933,7 +889,6 @@ export default function DedicatedAdminPanel() {
                   <tr className="bg-slate-50 border-b text-xs text-slate-600 uppercase">
                     <th className="py-3 px-4">Ad Soyad</th>
                     <th className="py-3 px-4">Mobil</th>
-                    <th className="py-3 px-4">Məktəb</th>
                     <th className="py-3 px-4">Rol</th>
                   </tr>
                 </thead>
@@ -942,14 +897,6 @@ export default function DedicatedAdminPanel() {
                     <tr key={p.id}>
                       <td className="py-3 px-4 font-medium">{p.full_name}<div className="text-xs text-slate-400">{p.email}</div></td>
                       <td className="py-3 px-4 text-xs">{p.phone || '—'}</td>
-                      <td className="py-3 px-4">
-                        {isSuper ? (
-                          <select value={p.school_id || ''} onChange={(e) => updateUserSchool(p.id, e.target.value)} className="border rounded-lg px-2 py-1 text-xs">
-                            <option value="">Təyin edilməyib</option>
-                            {schools.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                          </select>
-                        ) : <span className="text-xs">{p.schools?.name || '—'}</span>}
-                      </td>
                       <td className="py-3 px-4">
                         <select value={p.role} disabled={!isSuper && profile?.role !== 'director'} onChange={(e) => updateUserRole(p.id, e.target.value)} className="border rounded-lg px-2 py-1 text-xs">
                           <option value="teacher">Müəllim</option>

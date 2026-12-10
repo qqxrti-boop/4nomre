@@ -7,8 +7,7 @@ import { supabase, calculateGrade, formatDuration } from '../../lib/supabase';
 import {
   GraduationCap, LogOut, BarChart3, User, ChevronDown, ChevronRight,
   BookOpen, Users, ClipboardEdit, Layers, ShieldCheck, LockKeyhole,
-  FileSpreadsheet, CalendarDays, Building2, Plus, Pencil, Trash2,
-  CheckCircle2, Lock, Unlock, UploadCloud, Download, Menu, X, ExternalLink, Printer, History, Settings, Eye, EyeOff, MessageSquare, Award, Calculator
+  Plus, CheckCircle2, Lock, Unlock, Menu, X, ExternalLink, Printer, MessageSquare, Award, Calculator
 } from 'lucide-react';
 
 const STANDARD_CLASSES = [
@@ -24,7 +23,6 @@ export default function MainDashboard() {
 
   const [openMyInfo, setOpenMyInfo] = useState(true);
   const [openServices, setOpenServices] = useState(false);
-  const [openAdminMenu, setOpenAdminMenu] = useState(false);
 
   const [schools, setSchools] = useState([]);
   const [subjects, setSubjects] = useState([]);
@@ -32,13 +30,10 @@ export default function MainDashboard() {
   const [students, setStudents] = useState([]);
   const [myClasses, setMyClasses] = useState([]);
   const [submissions, setSubmissions] = useState([]);
-  const [allProfiles, setAllProfiles] = useState([]);
   const [servicesList, setServicesList] = useState([]);
   const [allScores, setAllScores] = useState([]);
   const [schoolClasses, setSchoolClasses] = useState([]);
-  const [auditLogs, setAuditLogs] = useState([]);
 
-  const [selectedSchoolFilter, setSelectedSchoolFilter] = useState('ALL');
   const [statusMsg, setStatusMsg] = useState('');
   const [nowMs, setNowMs] = useState(Date.now());
 
@@ -63,12 +58,6 @@ export default function MainDashboard() {
   const [semClass, setSemClass] = useState('');
   const [semSubject, setSemSubject] = useState('');
 
-  // Services form
-  const [svcTitle, setSvcTitle] = useState('');
-  const [svcDesc, setSvcDesc] = useState('');
-  const [svcCat, setSvcCat] = useState('Ümumi');
-  const [svcUrl, setSvcUrl] = useState('');
-  const [svcVisibility, setSvcVisibility] = useState('all');
   const [myMessages, setMyMessages] = useState([]);
   const [msgTitle, setMsgTitle] = useState('');
   const [msgBody, setMsgBody] = useState('');
@@ -81,17 +70,6 @@ export default function MainDashboard() {
   const [onbSubject, setOnbSubject] = useState('');
   const [onbClasses, setOnbClasses] = useState([]);
 
-  // Admin forms
-  const [newKsqTitle, setNewKsqTitle] = useState('');
-  const [newKsqDate, setNewKsqDate] = useState('');
-  const [newKsqType, setNewKsqType] = useState('KSQ');
-  const [newKsqSem, setNewKsqSem] = useState('1');
-  const [newSubjectName, setNewSubjectName] = useState('');
-  const [unlockHours, setUnlockHours] = useState({});
-
-  const [schoolFormId, setSchoolFormId] = useState(null);
-  const [schoolName, setSchoolName] = useState('');
-  const [schoolCode, setSchoolCode] = useState('');
   const [siteSettings, setSiteSettings] = useState({
     hero_badge: '4 Nömrəli Məktəb-Lisey Qiymətləndirmə Portalı',
     hero_title_1: 'Şəffaf Qiymətləndirmə,',
@@ -143,17 +121,11 @@ export default function MainDashboard() {
     setEditPhone(prof.phone || '');
     setEditSchoolId(prof.school_id || '');
     setEditSubject(prof.subject || '');
-    if (prof.role !== 'administrator' && prof.school_id) {
-      setSelectedSchoolFilter(prof.school_id);
-    }
-
     await refreshAll(prof);
   }
 
   async function refreshAll(currentProf = profile) {
     if (!currentProf) return;
-    const isAdminUser = ['administrator', 'director', 'deputy'].includes(currentProf.role);
-
     const [
       { data: schData },
       { data: subjData },
@@ -192,15 +164,6 @@ export default function MainDashboard() {
 
     const { data: setRow } = await supabase.from('site_settings').select('*').eq('id', 1).maybeSingle();
     if (setRow) setSiteSettings((prev) => ({ ...prev, ...setRow }));
-
-    if (isAdminUser) {
-      const [{ data: profsData }, { data: logsData }] = await Promise.all([
-        supabase.from('profiles').select('*, schools(name)').order('full_name'),
-        supabase.from('score_audit_logs').select('*, profiles(full_name), students(full_name, class_name)').order('created_at', { ascending: false }).limit(50),
-      ]);
-      setAllProfiles(profsData || []);
-      setAuditLogs(logsData || []);
-    }
 
     if (!currentProf.school_id && schData?.length) {
       setEditSchoolId(schData[0].id);
@@ -284,18 +247,15 @@ export default function MainDashboard() {
     return 'Müəllim';
   }
 
-  const filterBySchool = (arr) => {
-    if (!isSuper && profile?.school_id) return arr.filter((x) => x.school_id === profile.school_id);
-    if (selectedSchoolFilter === 'ALL') return arr;
-    return arr.filter((x) => x.school_id === selectedSchoolFilter);
-  };
+  const singleSchoolId = schools[0]?.id || profile?.school_id || null;
+  const filterBySchool = (arr) => arr;
 
   async function savePersonalInfo(e) {
     e.preventDefault();
     await supabase.from('profiles').update({
       full_name: editFullName.trim(),
       phone: editPhone.trim(),
-      school_id: editSchoolId || null,
+      school_id: editSchoolId || singleSchoolId || null,
     }).eq('id', profile.id);
     setStatusMsg('Şəxsi məlumatlarınız yeniləndi!');
     await initDashboard();
@@ -427,21 +387,6 @@ export default function MainDashboard() {
     await refreshAll();
   }
 
-  async function addService(e) {
-    e.preventDefault();
-    const { error } = await supabase.from('services').insert({
-      title: svcTitle.trim(),
-      description: svcDesc.trim(),
-      category: svcCat.trim(),
-      url: svcUrl.trim() || null,
-      visibility: svcVisibility,
-    });
-    if (error) return setStatusMsg(error.message);
-    setSvcTitle(''); setSvcDesc(''); setSvcUrl('');
-    setStatusMsg('Yeni xidmət əlavə edildi!');
-    await refreshAll();
-  }
-
   async function completeTeacherOnboarding(e) {
     e.preventDefault();
     if (!onbSubject || !onbClasses.length) {
@@ -497,131 +442,6 @@ export default function MainDashboard() {
     if (error) return setStatusMsg(error.message);
     setMsgTitle(''); setMsgBody('');
     setStatusMsg('Mesajınız rəhbərliyə göndərildi!');
-    await refreshAll();
-  }
-
-  async function deleteService(id) {
-    await supabase.from('services').delete().eq('id', id);
-    setStatusMsg('Xidmət silindi.');
-    await refreshAll();
-  }
-
-  async function saveSchool(e) {
-    e.preventDefault();
-    if (schoolFormId) {
-      const { error } = await supabase.from('schools').update({ name: schoolName.trim(), code: schoolCode.trim() || null }).eq('id', schoolFormId);
-      if (error) return setStatusMsg(error.message);
-      setStatusMsg('Məktəb məlumatları yeniləndi!');
-    } else {
-      const { error } = await supabase.from('schools').insert({ name: schoolName.trim(), code: schoolCode.trim() || null });
-      if (error) return setStatusMsg(error.message);
-      setStatusMsg('Yeni məktəb əlavə edildi!');
-    }
-    setSchoolFormId(null); setSchoolName(''); setSchoolCode('');
-    await refreshAll();
-  }
-
-  async function deleteSchool(id) {
-    const { error } = await supabase.from('schools').delete().eq('id', id);
-    if (error) return setStatusMsg(error.message);
-    setStatusMsg('Məktəb silindi.');
-    if (selectedSchoolFilter === id) setSelectedSchoolFilter('ALL');
-    await refreshAll();
-  }
-
-  async function toggleSchoolVisibility(s) {
-    const nextVal = s.show_in_registration === false;
-    await supabase.from('schools').update({ show_in_registration: nextVal }).eq('id', s.id);
-    setStatusMsg(nextVal ? `${s.name} qeydiyyatda göstəriləcək.` : `${s.name} qeydiyyatdan gizlədildi.`);
-    await refreshAll();
-  }
-
-  async function saveSiteSettings(e) {
-    e.preventDefault();
-    const { error } = await supabase.from('site_settings').upsert({ id: 1, ...siteSettings, updated_at: new Date().toISOString() });
-    if (error) return setStatusMsg(error.message);
-    setStatusMsg('Saytın giriş mətnləri və menyu adları yeniləndi!');
-    await refreshAll();
-  }
-
-  async function unlockSubmission(id) {
-    const hours = Number(unlockHours[id] || 24);
-    const unlockedUntil = new Date(Date.now() + hours * 3600 * 1000).toISOString();
-    await supabase.from('ksq_submissions').update({ unlocked_until: unlockedUntil }).eq('id', id);
-    setStatusMsg(`Kilid ${hours} saat müddətinə açıldı.`);
-    await refreshAll();
-  }
-
-  async function handleExcelUpload(e) {
-    const file = e.target.files[0];
-    if (!file) return;
-    const targetSch = isSuper ? (selectedSchoolFilter !== 'ALL' ? selectedSchoolFilter : schools[0]?.id) : profile?.school_id;
-    if (!targetSch) return setStatusMsg('Əvvəlcə məktəb seçin.');
-
-    const buf = await file.arrayBuffer();
-    const wb = XLSX.read(buf, { type: 'array' });
-    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
-    const payload = rows
-      .map((r) => ({
-        school_id: targetSch,
-        class_name: String(r['Sinif'] || r['sinif'] || '').trim().toLowerCase(),
-        utis_code: String(r['UTİS kodu'] || r['UTIS'] || r['utis'] || '').trim(),
-        full_name: String(r['Ad Soyad'] || r['ASA'] || r['Şagird'] || '').trim(),
-        section: String(r['Bölmə'] || 'Azərbaycan').trim(),
-      }))
-      .filter((r) => r.class_name && r.utis_code && r.full_name);
-
-    if (payload.length) {
-      const { error } = await supabase.from('students').upsert(payload, { onConflict: 'utis_code' });
-      setStatusMsg(error ? error.message : `${payload.length} şagird UTİS Excel-dən yükləndi!`);
-      await refreshAll();
-    }
-    e.target.value = '';
-  }
-
-  function downloadSampleExcel() {
-    const ws = XLSX.utils.json_to_sheet([
-      { 'Sinif': '5a', 'UTİS kodu': '1049001', 'Ad Soyad': 'Əli Məmmədov', 'Bölmə': 'Azərbaycan' },
-      { 'Sinif': '5a', 'UTİS kodu': '1049002', 'Ad Soyad': 'Zəhra Quliyeva', 'Bölmə': 'Azərbaycan' },
-    ]);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'UTIS');
-    XLSX.writeFile(wb, 'UTIS_numune.xlsx');
-  }
-
-  async function addKsq(e) {
-    e.preventDefault();
-    const targetSch = isSuper ? (selectedSchoolFilter !== 'ALL' ? selectedSchoolFilter : schools[0]?.id) : profile?.school_id;
-    await supabase.from('ksq_periods').insert({
-      title: newKsqTitle,
-      ksq_date: newKsqDate,
-      eval_type: newKsqType,
-      semester: Number(newKsqSem),
-      school_id: targetSch,
-    });
-    setNewKsqTitle(''); setNewKsqDate('');
-    setStatusMsg(`Yeni ${newKsqType} tarixi əlavə edildi.`);
-    await refreshAll();
-  }
-
-  async function addSubject(e) {
-    e.preventDefault();
-    if (!newSubjectName.trim()) return;
-    await supabase.from('subjects').insert({ name: newSubjectName.trim() });
-    setNewSubjectName('');
-    setStatusMsg('Yeni fənn əlavə edildi.');
-    await refreshAll();
-  }
-
-  async function updateUserRole(userId, role) {
-    await supabase.from('profiles').update({ role }).eq('id', userId);
-    setStatusMsg('İstifadəçi rolu yeniləndi.');
-    await refreshAll();
-  }
-
-  async function updateUserSchool(userId, schoolId) {
-    await supabase.from('profiles').update({ school_id: schoolId || null }).eq('id', userId);
-    setStatusMsg('Məktəb yeniləndi.');
     await refreshAll();
   }
 
@@ -1010,10 +830,11 @@ export default function MainDashboard() {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">Məktəb</label>
-                  <select value={editSchoolId} onChange={(e) => setEditSchoolId(e.target.value)} className="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-sm bg-white">
-                    <option value="">Seçilməyib</option>
-                    {schools.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                  </select>
+                  <input
+                    disabled
+                    value={schools.find((s) => s.id === (editSchoolId || profile?.school_id))?.name || 'Quba şəhər Hikmət Hüseynov adına 4 nömrəli humanitar fənnlər təmayüllü məktəb-lisey'}
+                    className="w-full border border-slate-200 bg-slate-50 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-700"
+                  />
                 </div>
                 <button type="submit" className="px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold">Yadda Saxla</button>
               </form>
@@ -1139,15 +960,7 @@ export default function MainDashboard() {
           {/* KSQ / BSQ DAXİL ET */}
           {activeView === 'ksq-entry' && (
             <div className="space-y-4">
-              <div className="no-print bg-white rounded-2xl border border-slate-200 p-5 shadow-sm grid grid-cols-1 sm:grid-cols-4 gap-4">
-                {isSuper && (
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Məktəb</label>
-                    <select value={entrySchoolId} onChange={(e) => setEntrySchoolId(e.target.value)} className="w-full text-sm border border-slate-300 rounded-xl px-3 py-2 bg-white">
-                      {schools.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                    </select>
-                  </div>
-                )}
+              <div className="no-print bg-white rounded-2xl border border-slate-200 p-5 shadow-sm grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Fənn</label>
                   <select value={entrySubject} onChange={(e) => setEntrySubject(e.target.value)} className="w-full text-sm border border-slate-300 rounded-xl px-3 py-2 bg-white">
@@ -1318,274 +1131,6 @@ export default function MainDashboard() {
             </div>
           )}
 
-          {/* ADMIN VIEWS */}
-          {activeView === 'admin-locks' && isAdmin && (
-            <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto shadow-sm">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="bg-slate-50 border-b text-xs text-slate-600 uppercase">
-                    {isSuper && <th className="py-3 px-4">Məktəb</th>}
-                    <th className="py-3 px-4">Müəllim</th>
-                    <th className="py-3 px-4">Fənn / Sinif</th>
-                    <th className="py-3 px-4">Qiymətləndirmə</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4 text-right">Kilidi Aç</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {filterBySchool(submissions).map((s) => {
-                    const untilMs = s.unlocked_until ? new Date(s.unlocked_until).getTime() : 0;
-                    const locked = s.confirmed_at && nowMs > untilMs;
-                    return (
-                      <tr key={s.id}>
-                        {isSuper && <td className="py-3 px-4 text-xs text-slate-500">{s.schools?.name || '—'}</td>}
-                        <td className="py-3 px-4 font-medium">{s.profiles?.full_name}</td>
-                        <td className="py-3 px-4">{s.subject} • <strong>{s.class_name}</strong></td>
-                        <td className="py-3 px-4">[{s.ksq_periods?.eval_type || 'KSQ'}] {s.ksq_periods?.title}</td>
-                        <td className="py-3 px-4">
-                          {locked
-                            ? <span className="px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 text-xs font-semibold">Kilidli</span>
-                            : <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 text-xs font-semibold">Açıq ({formatDuration(untilMs - nowMs)})</span>}
-                        </td>
-                        <td className="py-3 px-4 text-right flex justify-end gap-2">
-                          <select value={unlockHours[s.id] || 24} onChange={(e) => setUnlockHours({ ...unlockHours, [s.id]: e.target.value })} className="border rounded-lg px-2 py-1 text-xs">
-                            <option value="1">1 saat</option>
-                            <option value="6">6 saat</option>
-                            <option value="24">24 saat</option>
-                            <option value="48">48 saat</option>
-                          </select>
-                          <button onClick={() => unlockSubmission(s.id)} className="px-3 py-1 rounded-lg bg-amber-600 text-white text-xs font-semibold">Aç</button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {activeView === 'admin-utis' && isAdmin && (
-            <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 shadow-sm">
-              <div className="flex justify-between items-center">
-                <h2 className="font-bold">UTİS Excel İmport ({visibleStudents.length} şagird)</h2>
-                <button onClick={downloadSampleExcel} className="px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5">
-                  <Download className="w-4 h-4" /> Nümunə Excel
-                </button>
-              </div>
-              <label className="flex flex-col items-center justify-center border-2 border-dashed border-indigo-200 rounded-2xl p-8 cursor-pointer bg-indigo-50/30">
-                <UploadCloud className="w-8 h-8 text-indigo-600 mb-2" />
-                <span className="text-sm font-semibold">UTİS Excel (.xlsx, .csv) faylını seçin</span>
-                <input type="file" accept=".xlsx,.xls,.csv" onChange={handleExcelUpload} className="hidden" />
-              </label>
-            </div>
-          )}
-
-          {activeView === 'admin-ksq' && isAdmin && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 shadow-sm">
-                <h3 className="font-bold">KSQ və BSQ Tarixləri</h3>
-                <form onSubmit={addKsq} className="grid grid-cols-2 gap-2">
-                  <select value={newKsqType} onChange={(e) => setNewKsqType(e.target.value)} className="border rounded-xl px-3 py-2 text-sm bg-white">
-                    <option value="KSQ">KSQ</option>
-                    <option value="BSQ">BSQ</option>
-                  </select>
-                  <select value={newKsqSem} onChange={(e) => setNewKsqSem(e.target.value)} className="border rounded-xl px-3 py-2 text-sm bg-white">
-                    <option value="1">1-ci yarımil</option>
-                    <option value="2">2-ci yarımil</option>
-                  </select>
-                  <input required value={newKsqTitle} onChange={(e) => setNewKsqTitle(e.target.value)} placeholder="Məs: KSQ-1 və ya BSQ-1" className="border rounded-xl px-3 py-2 text-sm" />
-                  <input required type="date" value={newKsqDate} onChange={(e) => setNewKsqDate(e.target.value)} className="border rounded-xl px-3 py-2 text-sm" />
-                  <button type="submit" className="col-span-2 px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold">Əlavə et</button>
-                </form>
-                <div className="divide-y">
-                  {filterBySchool(ksqPeriods).map((k) => (
-                    <div key={k.id} className="py-2.5 flex justify-between text-sm">
-                      <span className="font-semibold">[{k.eval_type || 'KSQ'}] {k.title} ({k.semester || 1}-ci yarımil)</span>
-                      <span className="text-slate-500">{k.ksq_date}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 shadow-sm">
-                <h3 className="font-bold">Fənlər ({subjects.length})</h3>
-                <form onSubmit={addSubject} className="flex gap-2">
-                  <input required value={newSubjectName} onChange={(e) => setNewSubjectName(e.target.value)} placeholder="Yeni fənn" className="border rounded-xl px-3 py-2 text-sm flex-1" />
-                  <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold">Əlavə et</button>
-                </form>
-                <div className="flex flex-wrap gap-2">
-                  {subjects.map((s) => (
-                    <span key={s.id} className="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-semibold">{s.name}</span>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {activeView === 'admin-audit' && isAdmin && (
-            <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto shadow-sm">
-              <div className="p-4 border-b font-bold text-sm">Dəyişiklik Tarixçəsi (Audit Log)</div>
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="bg-slate-50 border-b text-xs text-slate-600 uppercase">
-                    <th className="py-3 px-4">Tarix</th>
-                    <th className="py-3 px-4">Dəyişən</th>
-                    <th className="py-3 px-4">Şagird</th>
-                    <th className="py-3 px-4">Köhnə → Yeni</th>
-                    <th className="py-3 px-4">Qeyd</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {auditLogs.length ? auditLogs.map((l) => (
-                    <tr key={l.id}>
-                      <td className="py-2.5 px-4 text-xs text-slate-500">{new Date(l.created_at).toLocaleString('az-AZ')}</td>
-                      <td className="py-2.5 px-4 font-medium">{l.profiles?.full_name || '—'}</td>
-                      <td className="py-2.5 px-4">{l.students?.full_name} ({l.students?.class_name})</td>
-                      <td className="py-2.5 px-4 font-mono text-xs">{l.old_score ?? '—'} → <strong>{l.new_score ?? 'Qaib'}</strong></td>
-                      <td className="py-2.5 px-4 text-xs text-slate-500">{l.note}</td>
-                    </tr>
-                  )) : <tr><td colSpan="5" className="py-6 text-center text-slate-400">Hələ dəyişiklik qeydi yoxdur.</td></tr>}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {activeView === 'admin-users' && isAdmin && (
-            <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto shadow-sm">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="bg-slate-50 border-b text-xs text-slate-600 uppercase">
-                    <th className="py-3 px-4">Ad Soyad</th>
-                    <th className="py-3 px-4">Mobil</th>
-                    <th className="py-3 px-4">Məktəb</th>
-                    <th className="py-3 px-4">Rol</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {filterBySchool(allProfiles).map((p) => (
-                    <tr key={p.id}>
-                      <td className="py-3 px-4 font-medium">{p.full_name}<div className="text-xs text-slate-400">{p.email}</div></td>
-                      <td className="py-3 px-4 text-xs text-slate-600">{p.phone || '—'}</td>
-                      <td className="py-3 px-4">
-                        {isSuper ? (
-                          <select value={p.school_id || ''} onChange={(e) => updateUserSchool(p.id, e.target.value)} className="border rounded-lg px-2 py-1 text-xs">
-                            <option value="">Təyin edilməyib</option>
-                            {schools.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                          </select>
-                        ) : <span className="text-xs text-slate-600">{p.schools?.name || '—'}</span>}
-                      </td>
-                      <td className="py-3 px-4">
-                        <select value={p.role} disabled={!isSuper && profile?.role !== 'director'} onChange={(e) => updateUserRole(p.id, e.target.value)} className="border rounded-lg px-2 py-1 text-xs">
-                          <option value="teacher">Müəllim</option>
-                          <option value="deputy">Müavin</option>
-                          <option value="director">Direktor</option>
-                          {isSuper && <option value="administrator">Rəhbər</option>}
-                        </select>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {activeView === 'admin-schools' && isSuper && (
-            <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5 shadow-sm">
-              <h2 className="text-lg font-bold text-slate-900">Quba Məktəbləri və Təşkilatlar</h2>
-              <form onSubmit={saveSchool} className="flex flex-wrap gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
-                <input required value={schoolName} onChange={(e) => setSchoolName(e.target.value)} placeholder="Məktəb / Təşkilat adı" className="border rounded-xl px-3 py-2 text-sm flex-1 min-w-[220px] bg-white" />
-                <input value={schoolCode} onChange={(e) => setSchoolCode(e.target.value)} placeholder="Kod (məs: QUBA-04)" className="border rounded-xl px-3 py-2 text-sm w-44 bg-white" />
-                <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold">{schoolFormId ? 'Yadda Saxla' : 'Əlavə et'}</button>
-                {schoolFormId && <button type="button" onClick={() => { setSchoolFormId(null); setSchoolName(''); setSchoolCode(''); }} className="px-3 py-2 rounded-xl border text-sm">Ləğv et</button>}
-              </form>
-              <div className="divide-y">
-                {schools.map((s) => (
-                  <div key={s.id} className="py-3 flex items-center justify-between text-sm">
-                    <div>
-                      <span className="font-semibold text-slate-900">{s.name}</span>
-                      <span className="ml-2 font-mono text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600">{s.code || '—'}</span>
-                    </div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <button onClick={() => toggleSchoolVisibility(s)} className={`px-2.5 py-1 rounded-lg border text-xs font-medium flex items-center gap-1 ${s.show_in_registration !== false ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-100 text-slate-500'}`}>
-                        {s.show_in_registration !== false ? <><Eye className="w-3.5 h-3.5" /> Qeydiyyatda Açıq</> : <><EyeOff className="w-3.5 h-3.5" /> Gizlidir</>}
-                      </button>
-                      <button onClick={() => { setSchoolFormId(s.id); setSchoolName(s.name); setSchoolCode(s.code || ''); }} className="px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-medium text-indigo-600 hover:bg-indigo-50 flex items-center gap-1">
-                        <Pencil className="w-3.5 h-3.5" /> Redaktə et
-                      </button>
-                      <button onClick={() => deleteSchool(s.id)} className="px-2.5 py-1 rounded-lg border border-rose-200 text-xs font-medium text-rose-600 hover:bg-rose-50 flex items-center gap-1">
-                        <Trash2 className="w-3.5 h-3.5" /> Sil
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {activeView === 'admin-settings' && isSuper && (
-            <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5 shadow-sm max-w-3xl">
-              <div>
-                <h2 className="text-lg font-bold text-slate-900">Giriş Ekranı və Menyu Ayarları</h2>
-                <p className="text-xs text-slate-500">Saytın giriş ekranındakı şüarları, təsvirləri və sol menyu adlarını buradan dəyişə bilərsiniz.</p>
-              </div>
-              <form onSubmit={saveSiteSettings} className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Üst Nişan (Badge)</label>
-                    <input value={siteSettings.hero_badge} onChange={(e) => setSiteSettings({ ...siteSettings, hero_badge: e.target.value })} className="w-full border rounded-xl px-3 py-2 text-sm" />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Şüar (1-ci sətir)</label>
-                    <input value={siteSettings.hero_title_1} onChange={(e) => setSiteSettings({ ...siteSettings, hero_title_1: e.target.value })} className="w-full border rounded-xl px-3 py-2 text-sm" />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Şüar (2-ci sətir - yaşıl)</label>
-                    <input value={siteSettings.hero_title_2} onChange={(e) => setSiteSettings({ ...siteSettings, hero_title_2: e.target.value })} className="w-full border rounded-xl px-3 py-2 text-sm" />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Kart 1 / Kart 2 / Kart 3</label>
-                    <div className="grid grid-cols-3 gap-2">
-                      <input value={siteSettings.card1_title} onChange={(e) => setSiteSettings({ ...siteSettings, card1_title: e.target.value })} className="border rounded-xl px-2 py-2 text-xs" />
-                      <input value={siteSettings.card2_title} onChange={(e) => setSiteSettings({ ...siteSettings, card2_title: e.target.value })} className="border rounded-xl px-2 py-2 text-xs" />
-                      <input value={siteSettings.card3_title} onChange={(e) => setSiteSettings({ ...siteSettings, card3_title: e.target.value })} className="border rounded-xl px-2 py-2 text-xs" />
-                    </div>
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Giriş Alt Təsviri</label>
-                  <textarea rows={2} value={siteSettings.hero_subtitle} onChange={(e) => setSiteSettings({ ...siteSettings, hero_subtitle: e.target.value })} className="w-full border rounded-xl px-3 py-2 text-sm" />
-                </div>
-
-                <div className="pt-3 border-t">
-                  <h3 className="text-sm font-bold text-slate-800 mb-3">Sol Menyu Adları</h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block text-xs text-slate-500 mb-1">Statistika</label>
-                      <input value={siteSettings.menu_stats} onChange={(e) => setSiteSettings({ ...siteSettings, menu_stats: e.target.value })} className="w-full border rounded-xl px-3 py-2 text-sm" />
-                    </div>
-                    <div>
-                      <label className="block text-xs text-slate-500 mb-1">Məlumatlarım</label>
-                      <input value={siteSettings.menu_my_info} onChange={(e) => setSiteSettings({ ...siteSettings, menu_my_info: e.target.value })} className="w-full border rounded-xl px-3 py-2 text-sm" />
-                    </div>
-                    <div>
-                      <label className="block text-xs text-slate-500 mb-1">KSQ / BSQ</label>
-                      <input value={siteSettings.menu_ksq} onChange={(e) => setSiteSettings({ ...siteSettings, menu_ksq: e.target.value })} className="w-full border rounded-xl px-3 py-2 text-sm" />
-                    </div>
-                    <div>
-                      <label className="block text-xs text-slate-500 mb-1">Xidmətlər</label>
-                      <input value={siteSettings.menu_services} onChange={(e) => setSiteSettings({ ...siteSettings, menu_services: e.target.value })} className="w-full border rounded-xl px-3 py-2 text-sm" />
-                    </div>
-                    <div>
-                      <label className="block text-xs text-slate-500 mb-1">Admin Panel</label>
-                      <input value={siteSettings.menu_admin} onChange={(e) => setSiteSettings({ ...siteSettings, menu_admin: e.target.value })} className="w-full border rounded-xl px-3 py-2 text-sm" />
-                    </div>
-                  </div>
-                </div>
-
-                <button type="submit" className="px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold">Bütün Ayarları Yadda Saxla</button>
-              </form>
-            </div>
-          )}
         </main>
       </div>
     </div>
