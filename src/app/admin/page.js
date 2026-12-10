@@ -30,6 +30,15 @@ export default function DedicatedAdminPanel() {
   const [messages, setMessages] = useState([]);
   const [servicesList, setServicesList] = useState([]);
   const [schoolClasses, setSchoolClasses] = useState([]);
+  const [academicYears, setAcademicYears] = useState([]);
+  const [loginHistory, setLoginHistory] = useState([]);
+  const [sysRules, setSysRules] = useState({
+    ksq_weight: 0.4, bsq_weight: 0.6,
+    grade_2_max: 30, grade_3_max: 60, grade_4_max: 80,
+    priority_red_avg: 50, priority_yellow_avg: 65, priority_green_avg: 75,
+  });
+  const [newYearName, setNewYearName] = useState('2026-2027');
+  const [classAssignEdits, setClassAssignEdits] = useState({});
 
   const [replyMap, setReplyMap] = useState({});
   const [newSubjectName, setNewSubjectName] = useState('');
@@ -99,9 +108,13 @@ export default function DedicatedAdminPanel() {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return router.push('/');
     const { data: prof } = await supabase.from('profiles').select('*').eq('id', user.id).maybeSingle();
-    if (!prof || !['administrator', 'director', 'deputy'].includes(prof.role)) {
-      return router.push('/dashboard');
+    if (!prof || prof.is_active === false) {
+      await supabase.auth.signOut();
+      return router.push('/');
     }
+    if (prof.role === 'director') return router.replace('/director');
+    if (prof.role === 'deputy') return router.replace('/deputy');
+    if (prof.role !== 'administrator') return router.replace('/dashboard');
     setProfile(prof);
     await refreshAll();
   }
@@ -122,6 +135,9 @@ export default function DedicatedAdminPanel() {
         { data: setRow },
         { data: svcData },
         { data: scClsData },
+        { data: yrData },
+        { data: rulesRow },
+        { data: loginData },
       ] = await Promise.all([
         supabase.from('schools').select('*').order('name'),
         supabase.from('ksq_submissions').select('*, profiles(full_name), ksq_periods(title, ksq_date, eval_type), schools(name)').order('confirmed_at', { ascending: false }),
@@ -135,6 +151,9 @@ export default function DedicatedAdminPanel() {
         supabase.from('site_settings').select('*').eq('id', 1).maybeSingle(),
         supabase.from('services').select('*').order('created_at', { ascending: false }),
         supabase.from('school_classes').select('*, schools(name)').order('grade_level').order('section_index'),
+        supabase.from('academic_years').select('*').order('name', { ascending: false }),
+        supabase.from('system_rules').select('*').limit(1).maybeSingle(),
+        supabase.from('login_history').select('*, profiles(full_name, role)').order('created_at', { ascending: false }).limit(50),
       ]);
 
       setSchools(schData || []);
@@ -149,6 +168,9 @@ export default function DedicatedAdminPanel() {
       if (setRow) setSiteSettings((p) => ({ ...p, ...setRow }));
       setServicesList(svcData || []);
       setSchoolClasses(scClsData || []);
+      setAcademicYears(yrData || []);
+      if (rulesRow) setSysRules((p) => ({ ...p, ...rulesRow }));
+      setLoginHistory(loginData || []);
     } finally {
       setRefreshing(false);
     }
@@ -227,9 +249,144 @@ export default function DedicatedAdminPanel() {
   // Actions
   async function unlockSubmission(id) {
     const hours = Number(unlockHours[id] || 24);
-    await supabase.from('ksq_submissions').update({ unlocked_until: new Date(Date.now() + hours * 3600 * 1000).toISOString() }).eq('id', id);
-    setStatusMsg(`Kilid ${hours} saat müddətinə açıldı.`);
+    const reason = typeof window !== 'undefined' ? window.prompt('Kilidin açılma səbəbini qeyd edin (istəyə bağlı):', 'Müəllimin müraciəti əsasında') : '';
+    if (reason === null) return;
+    const { error } = await supabase.from('ksq_submissions').update({
+      unlocked_until: new Date(Date.now() + hours * 3600 * 1000).toISOString(),
+      unlock_reason: reason || 'Rəhbər tərəfindən açıldı',
+      unlocked_by: profile?.id || null,
+    }).eq('id', id);
+    if (error) return setStatusMsg('Xəta: ' + error.message);
+    await supabase.from('score_audit_logs').insert({
+      submission_id: id,
+      changed_by: profile?.id,
+      action_type: 'unlock',
+      note: reason || `Super Admin tərəfindən ${hours} saatlıq kilid açıldı`,
+    });
+    setStatusMsg(`Kilid ${hours} saat müddətinə açıldı və tarixçəyə yazıldı.`);
     await refreshAll();
+  }
+
+  async function enterViewAsMode(targetRole, path) {
+    if (profile?.id) {
+      await supabase.from('score_audit_logs').insert({
+        changed_by: profile.id,
+        action_type: 'view_as_mode',
+        note: `Super Admin "${targetRole}" kabinetinə idarəetmə baxışı ilə daxil oldu`,
+      });
+    }
+    router.push(`${path}?viewAs=${targetRole}`);
+  }
+
+  async function toggleUserActive(userId, currentVal) {
+    const nextVal = currentVal === false ? true : false;
+    const { error } = await supabase.from('profiles').update({ is_active: nextVal }).eq('id', userId);
+    if (error) return setStatusMsg('Xəta: ' + error.message);
+    setStatusMsg(nextVal ? 'İstifadəçi aktivləşdirildi.' : 'İstifadəçi bloklandı.');
+    refreshAll();
+  }
+
+  async function saveAssignedClasses(userId) {
+    const raw = classAssignEdits[userId] ?? '';
+    const arr = raw.split(',').map((x) => x.trim()).filter(Boolean);
+    const { error } = await supabase.from('profiles').update({ assigned_classes: arr }).eq('id', userId);
+    if (error) return setStatusMsg('Xəta: ' + error.message);
+    setStatusMsg('Həvalə olunmuş siniflər yadda saxlanıldı.');
+    refreshAll();
+  }
+
+  async function addAcademicYear(e) {
+    e.preventDefault();
+    if (!newYearName.trim()) return;
+    const { error } = await supabase.from('academic_years').insert({ name: newYearName.trim(), is_active: false, is_closed: false });
+    if (error) return setStatusMsg('Xəta: ' + error.message);
+    setNewYearName('');
+    setStatusMsg('Yeni tədris ili əlavə edildi.');
+    refreshAll();
+  }
+
+  async function setActiveAcademicYear(yearId) {
+    await supabase.from('academic_years').update({ is_active: false }).neq('id', yearId);
+    const { error } = await supabase.from('academic_years').update({ is_active: true, is_closed: false }).eq('id', yearId);
+    if (error) return setStatusMsg('Xəta: ' + error.message);
+    setStatusMsg('Aktiv tədris ili yeniləndi.');
+    refreshAll();
+  }
+
+  async function saveSystemRules(e) {
+    e.preventDefault();
+    const payload = {
+      school_id: targetSchoolForCreate,
+      ksq_weight: Number(sysRules.ksq_weight),
+      bsq_weight: Number(sysRules.bsq_weight),
+      grade_2_max: Number(sysRules.grade_2_max),
+      grade_3_max: Number(sysRules.grade_3_max),
+      grade_4_max: Number(sysRules.grade_4_max),
+      priority_red_avg: Number(sysRules.priority_red_avg),
+      priority_yellow_avg: Number(sysRules.priority_yellow_avg),
+      priority_green_avg: Number(sysRules.priority_green_avg),
+      updated_by: profile?.id,
+      updated_at: new Date().toISOString(),
+    };
+    const { error } = await supabase.from('system_rules').upsert(payload, { onConflict: 'school_id' });
+    if (error) return setStatusMsg('Xəta: ' + error.message);
+    setStatusMsg('Sistem qaydaları və çəki əmsalları yadda saxlanıldı!');
+    refreshAll();
+  }
+
+  function exportJsonBackup() {
+    const backup = {
+      exported_at: new Date().toISOString(),
+      school_name: singleSchoolName,
+      schools,
+      academic_years: academicYears,
+      system_rules: sysRules,
+      school_classes: schoolClasses,
+      subjects,
+      students,
+      ksq_periods: ksqPeriods,
+      ksq_submissions: submissions,
+      ksq_scores: allScores,
+    };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `QUBA04_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setStatusMsg('Tam JSON ehtiyat nüsxəsi endirildi.');
+  }
+
+  async function handleJsonRestore(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const data = JSON.parse(text);
+      if (!data || !Array.isArray(data.students)) {
+        setStatusMsg('Xəta: Etibarlı ehtiyat nüsxə faylı deyil.');
+        return;
+      }
+      if (data.subjects?.length) {
+        await supabase.from('subjects').upsert(data.subjects.map((s) => ({ id: s.id, name: s.name })), { onConflict: 'name' });
+      }
+      if (data.students?.length) {
+        await supabase.from('students').upsert(data.students.map(({ schools: _s, ...rest }) => rest), { onConflict: 'id' });
+      }
+      if (data.ksq_periods?.length) {
+        await supabase.from('ksq_periods').upsert(data.ksq_periods.map(({ schools: _s, ...rest }) => rest), { onConflict: 'id' });
+      }
+      await supabase.from('score_audit_logs').insert({
+        changed_by: profile?.id,
+        action_type: 'backup_restore',
+        note: `JSON ehtiyat nüsxəsindən bərpa edildi (${data.students.length} şagird)`,
+      });
+      setStatusMsg(`Ehtiyat nüsxə bərpa edildi (${data.students.length} şagird).`);
+      refreshAll();
+    } catch (err) {
+      setStatusMsg('Bərpa xətası: ' + err.message);
+    }
   }
 
   async function replyMessage(id) {
@@ -543,6 +700,14 @@ export default function DedicatedAdminPanel() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {isSuper && (
+              <div className="hidden xl:flex items-center gap-1 bg-white/10 px-2 py-1 rounded-xl border border-white/15">
+                <span className="text-[10px] font-bold text-[#EAF2FF]/75 px-1.5 flex items-center gap-1"><Eye className="w-3 h-3 text-[#4ADE80]" /> Baxış:</span>
+                <button onClick={() => enterViewAsMode('director', '/director')} className="px-2 py-1 rounded-lg text-[11px] font-semibold hover:bg-white/15 transition">Direktor</button>
+                <button onClick={() => enterViewAsMode('deputy', '/deputy')} className="px-2 py-1 rounded-lg text-[11px] font-semibold hover:bg-white/15 transition">Müavin</button>
+                <button onClick={() => enterViewAsMode('teacher', '/dashboard')} className="px-2 py-1 rounded-lg text-[11px] font-semibold hover:bg-white/15 transition">Müəllim</button>
+              </div>
+            )}
             <button
               onClick={refreshAll}
               disabled={refreshing}
@@ -580,6 +745,8 @@ export default function DedicatedAdminPanel() {
           {sideBtn('users', 'İstifadəçilər', Users)}
           {sideBtn('services', 'Xidmətlər', Layers)}
           {isSuper && sideBtn('settings', 'Sayt & Menyu Ayarları', Settings)}
+          {isSuper && sideBtn('rules', 'Tədris İli & Qaydalar', Sliders)}
+          {isSuper && sideBtn('backup', 'Ehtiyat Nüsxə (Backup)', Database)}
         </aside>
 
         <main className="flex-1 p-4 sm:p-6 space-y-6 overflow-x-hidden">
@@ -1085,6 +1252,34 @@ export default function DedicatedAdminPanel() {
                   )) : <tr><td colSpan="5" className="py-8 text-center text-slate-400">Hələ dəyişiklik tarixçəsi yoxdur.</td></tr>}
                 </tbody>
               </table>
+              <div className="border-t border-slate-200 p-4 bg-[#F4F7FB]">
+                <h3 className="text-xs font-bold uppercase text-slate-600 mb-3">Sistemə Giriş Tarixçəsi (Son 50)</h3>
+                <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="bg-[#F4F7FB] border-b text-slate-600 uppercase">
+                        <th className="py-2.5 px-3">Tarix</th>
+                        <th className="py-2.5 px-3">İstifadəçi</th>
+                        <th className="py-2.5 px-3">Rol</th>
+                        <th className="py-2.5 px-3">E-poçt</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {loginHistory.map((lh) => (
+                        <tr key={lh.id}>
+                          <td className="py-2 px-3 text-slate-500">{new Date(lh.created_at).toLocaleString('az-AZ')}</td>
+                          <td className="py-2 px-3 font-semibold">{lh.profiles?.full_name || '—'}</td>
+                          <td className="py-2 px-3">{lh.profiles?.role || '—'}</td>
+                          <td className="py-2 px-3 text-slate-500">{lh.email}</td>
+                        </tr>
+                      ))}
+                      {loginHistory.length === 0 && (
+                        <tr><td colSpan="4" className="py-4 text-center text-slate-400">Hələ giriş tarixçəsi yoxdur.</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
           )}
 
@@ -1116,6 +1311,8 @@ export default function DedicatedAdminPanel() {
                       <th className="py-3 px-4">Ad Soyad</th>
                       <th className="py-3 px-4">Mobil</th>
                       <th className="py-3 px-4">Rol</th>
+                      <th className="py-3 px-4">Həvalə olunmuş siniflər</th>
+                      <th className="py-3 px-4">Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y">
@@ -1124,12 +1321,34 @@ export default function DedicatedAdminPanel() {
                         <td className="py-3 px-4 font-semibold text-[#172B4D]">{p.full_name}<div className="text-xs font-normal text-slate-400">{p.email}</div></td>
                         <td className="py-3 px-4 text-xs">{p.phone || '—'}</td>
                         <td className="py-3 px-4">
-                          <select value={p.role} disabled={!isSuper && profile?.role !== 'director'} onChange={(e) => updateUserRole(p.id, e.target.value)} className="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold bg-white">
+                          <select value={p.role} disabled={!isSuper} onChange={(e) => updateUserRole(p.id, e.target.value)} className="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold bg-white">
                             <option value="teacher">Müəllim</option>
                             <option value="deputy">Müavin</option>
                             <option value="director">Direktor</option>
                             {isSuper && <option value="administrator">Rəhbər</option>}
                           </select>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              placeholder="məs: 5a, 5b"
+                              value={classAssignEdits[p.id] ?? (Array.isArray(p.assigned_classes) ? p.assigned_classes.join(', ') : '')}
+                              onChange={(e) => setClassAssignEdits({ ...classAssignEdits, [p.id]: e.target.value })}
+                              className="border border-slate-200 rounded-lg px-2 py-1 text-xs w-28"
+                            />
+                            <button onClick={() => saveAssignedClasses(p.id)} className="px-2 py-1 rounded-lg bg-[#EAF2FF] text-[#3478DB] text-[11px] font-semibold">Saxla</button>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          {p.id !== profile?.id && (
+                            <button
+                              onClick={() => toggleUserActive(p.id, p.is_active)}
+                              className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${p.is_active === false ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-[#159B75]'}`}
+                            >
+                              {p.is_active === false ? 'Bloklanıb (Aç)' : 'Aktiv (Blokla)'}
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -1231,6 +1450,91 @@ export default function DedicatedAdminPanel() {
                 </div>
                 <button type="submit" className="px-5 py-2.5 rounded-xl bg-[#3478DB] hover:bg-[#172B4D] text-white text-sm font-bold transition">Yadda Saxla</button>
               </form>
+            </div>
+          )}
+
+          {/* TAB: ACADEMIC YEARS & SYSTEM RULES */}
+          {tab === 'rules' && isSuper && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-4 shadow-sm">
+                <h2 className="text-base font-bold text-[#172B4D]">Tədris İlləri İdarəetməsi</h2>
+                <form onSubmit={addAcademicYear} className="flex gap-2">
+                  <input value={newYearName} onChange={(e) => setNewYearName(e.target.value)} placeholder="məs: 2026-2027" className="border rounded-xl px-3 py-2 text-sm flex-1" />
+                  <button type="submit" className="px-4 py-2 rounded-xl bg-[#3478DB] text-white text-xs font-bold">Əlavə Et</button>
+                </form>
+                <div className="divide-y">
+                  {academicYears.map((y) => (
+                    <div key={y.id} className="py-2.5 flex items-center justify-between text-sm">
+                      <span className="font-semibold">{y.name}</span>
+                      <div className="flex items-center gap-2">
+                        {y.is_active ? (
+                          <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-[#159B75] text-xs font-bold">Aktiv</span>
+                        ) : (
+                          <button onClick={() => setActiveAcademicYear(y.id)} className="px-2.5 py-1 rounded-lg bg-[#EAF2FF] text-[#3478DB] text-xs font-semibold">Aktiv Et</button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <form onSubmit={saveSystemRules} className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-4 shadow-sm">
+                <h2 className="text-base font-bold text-[#172B4D]">Qiymətləndirmə və Prioritet Qaydaları</h2>
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <label className="block font-semibold mb-1">KSQ Çəkisi (məs: 0.4)</label>
+                    <input type="number" step="0.05" value={sysRules.ksq_weight} onChange={(e) => setSysRules({ ...sysRules, ksq_weight: e.target.value })} className="w-full border rounded-xl px-3 py-2" />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">BSQ Çəkisi (məs: 0.6)</label>
+                    <input type="number" step="0.05" value={sysRules.bsq_weight} onChange={(e) => setSysRules({ ...sysRules, bsq_weight: e.target.value })} className="w-full border rounded-xl px-3 py-2" />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">"2" qiymət maks. bal</label>
+                    <input type="number" value={sysRules.grade_2_max} onChange={(e) => setSysRules({ ...sysRules, grade_2_max: e.target.value })} className="w-full border rounded-xl px-3 py-2" />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">"3" qiymət maks. bal</label>
+                    <input type="number" value={sysRules.grade_3_max} onChange={(e) => setSysRules({ ...sysRules, grade_3_max: e.target.value })} className="w-full border rounded-xl px-3 py-2" />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">"4" qiymət maks. bal</label>
+                    <input type="number" value={sysRules.grade_4_max} onChange={(e) => setSysRules({ ...sysRules, grade_4_max: e.target.value })} className="w-full border rounded-xl px-3 py-2" />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Qırmızı prioritet (&lt; bal)</label>
+                    <input type="number" value={sysRules.priority_red_avg} onChange={(e) => setSysRules({ ...sysRules, priority_red_avg: e.target.value })} className="w-full border rounded-xl px-3 py-2" />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Sarı prioritet (&lt; bal)</label>
+                    <input type="number" value={sysRules.priority_yellow_avg} onChange={(e) => setSysRules({ ...sysRules, priority_yellow_avg: e.target.value })} className="w-full border rounded-xl px-3 py-2" />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Yaşıl hədəf (≥ bal)</label>
+                    <input type="number" value={sysRules.priority_green_avg} onChange={(e) => setSysRules({ ...sysRules, priority_green_avg: e.target.value })} className="w-full border rounded-xl px-3 py-2" />
+                  </div>
+                </div>
+                <button type="submit" className="px-5 py-2.5 rounded-xl bg-[#159B75] text-white text-xs font-bold">Qaydaları Yadda Saxla</button>
+              </form>
+            </div>
+          )}
+
+          {/* TAB: BACKUP & RESTORE */}
+          {tab === 'backup' && isSuper && (
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-5 shadow-sm max-w-2xl">
+              <div>
+                <h2 className="text-lg font-bold text-[#172B4D]">Məlumatların Ehtiyat Nüsxəsi və Bərpası</h2>
+                <p className="text-xs text-slate-500 mt-1">Bütün şagird, sinif, fənn, KSQ/BSQ və qiymət məlumatlarını JSON formatında endirin və ya bərpa edin.</p>
+              </div>
+              <div className="flex flex-wrap gap-3">
+                <button onClick={exportJsonBackup} className="px-4 py-2.5 rounded-xl bg-[#3478DB] text-white text-xs font-bold inline-flex items-center gap-2">
+                  <Download className="w-4 h-4" /> Tam Ehtiyat Nüsxəni Endir (.json)
+                </button>
+                <label className="px-4 py-2.5 rounded-xl bg-[#EAF2FF] text-[#172B4D] text-xs font-bold inline-flex items-center gap-2 cursor-pointer hover:bg-blue-100">
+                  <Upload className="w-4 h-4" /> JSON Nüsxədən Bərpa Et
+                  <input type="file" accept=".json" onChange={handleJsonRestore} className="hidden" />
+                </label>
+              </div>
             </div>
           )}
 

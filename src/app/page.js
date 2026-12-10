@@ -90,14 +90,27 @@ export default function AuthPage() {
     }
   }
 
-  async function redirectByRole(userId) {
+  async function redirectByRole(userId, recordLogin = false) {
     if (!userId) return router.push('/dashboard');
-    const { data: prof } = await supabase.from('profiles').select('role').eq('id', userId).maybeSingle();
-    if (prof?.role === 'administrator') {
-      router.replace('/admin');
-    } else {
-      router.replace('/dashboard');
+    const { data: prof } = await supabase.from('profiles').select('role, is_active, email').eq('id', userId).maybeSingle();
+    if (prof && prof.is_active === false) {
+      await supabase.auth.signOut();
+      setError('Hesabınız rəhbərlik tərəfindən deaktiv edilib.');
+      return;
     }
+    if (recordLogin && prof) {
+      await supabase.from('profiles').update({ last_login_at: new Date().toISOString() }).eq('id', userId);
+      await supabase.from('login_history').insert({
+        user_id: userId,
+        email: prof.email || email.trim(),
+        role: prof.role,
+        event_type: 'login',
+      });
+    }
+    if (prof?.role === 'administrator') router.replace('/admin');
+    else if (prof?.role === 'director') router.replace('/director');
+    else if (prof?.role === 'deputy') router.replace('/deputy');
+    else router.replace('/dashboard');
   }
 
   async function checkExistingSession() {
@@ -162,7 +175,7 @@ export default function AuthPage() {
           password,
         });
         if (signInErr) throw signInErr;
-        await redirectByRole(signInData?.user?.id);
+        await redirectByRole(signInData?.user?.id, true);
       }
     } catch (err) {
       setError(err.message || 'Xəta baş verdi.');

@@ -1,203 +1,250 @@
 'use client';
 export const dynamic = 'force-dynamic';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import * as XLSX from 'xlsx';
-import { supabase, calculateGrade, formatDuration } from '../../lib/supabase';
+import { supabase, formatDuration } from '../../lib/supabase';
 import {
-  GraduationCap, LogOut, BarChart3, User, ChevronDown, ChevronRight,
-  BookOpen, Users, ClipboardEdit, Layers, ShieldCheck, LockKeyhole,
-  Plus, CheckCircle2, Lock, Unlock, Menu, X, ExternalLink, Printer, MessageSquare, Award, Calculator
+  DEFAULT_RULES,
+  calculateGradeWithRules,
+  computeSemesterResult,
+  computeStudentDevelopmentMap,
+} from '../../lib/analytics';
+import {
+  LayoutDashboard, Layers, ClipboardEdit, CheckCircle2, FileCheck2,
+  Calculator, CalendarRange, BarChart3, Target, Bell, User,
+  LogOut, RefreshCw, Lock, Unlock, Plus, Printer, Download,
+  Wifi, WifiOff, Cloud, AlertCircle, Shield, ArrowLeft, ExternalLink, Award, Eye,
 } from 'lucide-react';
 
 const STANDARD_CLASSES = [
   '2a','2b','3a','3b','4a','4b','5a','5b','6a','6b',
-  '7a','7b','8a','8b','9a','9b','10a','10b','11a','11b'
+  '7a','7b','8a','8b','9a','9b','10a','10b','11a','11b',
 ];
 
-export default function MainDashboard() {
+const MENU_ITEMS = [
+  { id: 'overview', label: 'Ana səhifə', icon: LayoutDashboard },
+  { id: 'classes', label: 'Mənim siniflərim', icon: Layers },
+  { id: 'ksq_entry', label: 'KSQ daxil et', icon: ClipboardEdit },
+  { id: 'my_ksq', label: 'Mənim KSQ nəticələrim', icon: CheckCircle2 },
+  { id: 'bsq_entry', label: 'BSQ daxil et', icon: FileCheck2 },
+  { id: 'semester', label: 'Yarımillik nəticələr', icon: Calculator },
+  { id: 'annual', label: 'İllik nəticələr', icon: CalendarRange },
+  { id: 'analysis', label: 'Nəticələrin təhlili', icon: BarChart3 },
+  { id: 'tasks', label: 'İnkişaf tapşırıqlarım', icon: Target },
+  { id: 'notifications', label: 'Bildirişlər', icon: Bell },
+  { id: 'profile', label: 'Profilim', icon: User },
+];
+
+export default function TeacherDashboard() {
   const router = useRouter();
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [profile, setProfile] = useState(null);
-  const [activeView, setActiveView] = useState('stats');
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-
-  const [openMyInfo, setOpenMyInfo] = useState(true);
-  const [openServices, setOpenServices] = useState(false);
-
-  const [schools, setSchools] = useState([]);
-  const [subjects, setSubjects] = useState([]);
-  const [ksqPeriods, setKsqPeriods] = useState([]);
-  const [students, setStudents] = useState([]);
-  const [myClasses, setMyClasses] = useState([]);
-  const [submissions, setSubmissions] = useState([]);
-  const [servicesList, setServicesList] = useState([]);
-  const [allScores, setAllScores] = useState([]);
-  const [schoolClasses, setSchoolClasses] = useState([]);
-
-  const [statusMsg, setStatusMsg] = useState('');
+  const [isViewAs, setIsViewAs] = useState(false);
+  const [activeTab, setActiveTab] = useState('overview');
   const [nowMs, setNowMs] = useState(Date.now());
 
-  // My Info
-  const [editFullName, setEditFullName] = useState('');
-  const [editPhone, setEditPhone] = useState('');
-  const [editSchoolId, setEditSchoolId] = useState('');
-  const [editSubject, setEditSubject] = useState('');
-  const [editClasses, setEditClasses] = useState([]);
-  const [classToAdd, setClassToAdd] = useState('5a');
+  const [school, setSchool] = useState(null);
+  const [rules, setRules] = useState(DEFAULT_RULES);
+  const [subjects, setSubjects] = useState([]);
+  const [schoolClasses, setSchoolClasses] = useState([]);
+  const [students, setStudents] = useState([]);
+  const [ksqPeriods, setKsqPeriods] = useState([]);
+  const [myClasses, setMyClasses] = useState([]);
+  const [submissions, setSubmissions] = useState([]);
+  const [myScores, setMyScores] = useState([]);
+  const [plans, setPlans] = useState([]);
+  const [observations, setObservations] = useState([]);
+  const [practices, setPractices] = useState([]);
+  const [notifications, setNotifications] = useState([]);
+  const [myMessages, setMyMessages] = useState([]);
+  const [servicesList, setServicesList] = useState([]);
 
-  // KSQ / BSQ Entry
-  const [entrySchoolId, setEntrySchoolId] = useState('');
+  // Score entry state (shared for KSQ & BSQ)
   const [entrySubject, setEntrySubject] = useState('');
   const [entryClass, setEntryClass] = useState('');
-  const [entryKsq, setEntryKsq] = useState('');
+  const [entryPeriodId, setEntryPeriodId] = useState('');
   const [currentSubmission, setCurrentSubmission] = useState(null);
-  const [scoresMap, setScoresMap] = useState({}); // { studentId: { score: '', is_absent: false } }
+  const [scoresMap, setScoresMap] = useState({});
   const [prevScoresMap, setPrevScoresMap] = useState({});
+  const [syncStatus, setSyncStatus] = useState('saved'); // 'saved' | 'saving' | 'error' | 'offline' | 'pending'
+  const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const autoSaveTimerRef = useRef(null);
 
-  // Semester Report filter
-  const [semClass, setSemClass] = useState('');
-  const [semSubject, setSemSubject] = useState('');
-
-  const [myMessages, setMyMessages] = useState([]);
-  const [msgTitle, setMsgTitle] = useState('');
-  const [msgBody, setMsgBody] = useState('');
-  const [msgCategory, setMsgCategory] = useState('KSQ / BSQ kilidinin açılması');
-  const [showTeacherKsqForm, setShowTeacherKsqForm] = useState(false);
+  // Add KSQ/BSQ date
+  const [showKsqForm, setShowKsqForm] = useState(false);
   const [tKsqTitle, setTKsqTitle] = useState('');
   const [tKsqDate, setTKsqDate] = useState('');
-  const [tKsqType, setTKsqType] = useState('KSQ');
   const [tKsqSem, setTKsqSem] = useState('1');
-  const [onbSubject, setOnbSubject] = useState('');
-  const [onbClasses, setOnbClasses] = useState([]);
 
-  const [siteSettings, setSiteSettings] = useState({
-    hero_badge: '4 Nömrəli Məktəb-Lisey Qiymətləndirmə Portalı',
-    hero_title_1: 'Şəffaf Qiymətləndirmə,',
-    hero_title_2: 'Güclü Gələcək!',
-    hero_subtitle: '2–11-ci siniflər üzrə KSQ və BSQ ballarının elektron daxil edilməsi, avtomatik yarımillik hesablama və UTİS inteqrasiyası tək mərkəzdə.',
-    card1_title: 'UTİS Excel',
-    card2_title: 'KSQ & BSQ',
-    card3_title: '24 Saat Nəzarət',
-    menu_stats: 'Statistika & Yarımillik',
-    menu_my_info: 'Məlumatlarım',
-    menu_ksq: 'KSQ / BSQ Daxil et',
-    menu_services: 'Xidmətlər',
-    menu_admin: 'Admin Panel',
-  });
+  // Semester & Annual filters
+  const [semClass, setSemClass] = useState('');
+  const [semSubject, setSemSubject] = useState('');
+  const [semNumber, setSemNumber] = useState('1');
+
+  // Analysis student map
+  const [selectedStudentId, setSelectedStudentId] = useState('');
+
+  // Profile & Class management
+  const [editFullName, setEditFullName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editSubject, setEditSubject] = useState('');
+  const [newClassSubject, setNewClassSubject] = useState('');
+  const [newClassName, setNewClassName] = useState('5a');
+
+  // Forms: support message & successful practice
+  const [msgCategory, setMsgCategory] = useState('KSQ / BSQ kilidinin açılması');
+  const [msgTitle, setMsgTitle] = useState('');
+  const [msgBody, setMsgBody] = useState('');
+  const [practiceForm, setPracticeForm] = useState({ title: '', subject: '', class_name: '', description: '', impact_summary: '' });
+
+  const [toast, setToast] = useState(null);
+  const showToast = (msg, type = 'success') => {
+    setToast({ msg, type });
+    setTimeout(() => setToast(null), 3500);
+  };
 
   useEffect(() => {
-    initDashboard();
+    init();
     const timer = setInterval(() => setNowMs(Date.now()), 1000);
-    return () => clearInterval(timer);
+    const handleOnline = () => {
+      flushOfflineQueue();
+    };
+    const handleOffline = () => setSyncStatus('offline');
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', handleOnline);
+      window.addEventListener('offline', handleOffline);
+    }
+    return () => {
+      clearInterval(timer);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', handleOnline);
+        window.removeEventListener('offline', handleOffline);
+      }
+    };
   }, []);
 
-  async function initDashboard() {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return router.push('/');
+  async function init() {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) { router.push('/'); return; }
 
-    let { data: prof } = await supabase.from('profiles').select('*').eq('id', user.id).maybeSingle();
-    if (!prof) {
-      const { data: created } = await supabase
-        .from('profiles')
-        .upsert({
-          id: user.id,
-          full_name: user.user_metadata?.full_name || user.email || 'İstifadəçi',
-          email: user.email,
-          phone: user.user_metadata?.phone || '',
-          role: ['teacher', 'director', 'deputy'].includes(user.user_metadata?.role) ? user.user_metadata.role : 'teacher',
-          school_id: user.user_metadata?.school_id || null,
-        })
-        .select()
-        .maybeSingle();
-      if (!created) {
-        setStatusMsg('Profil tapılmadı. Zəhmət olmasa Supabase SQL Editor-da schema.sql kodunu işə salın.');
-        return;
-      }
-      prof = created;
+    const { data: prof } = await supabase
+      .from('profiles')
+      .select('*, schools(*)')
+      .eq('id', session.user.id)
+      .maybeSingle();
+
+    if (!prof || prof.is_active === false) {
+      await supabase.auth.signOut();
+      router.push('/');
+      return;
     }
 
-    if (prof.role === 'administrator') {
+    const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    const viewAsParam = params?.get('viewAs') === 'teacher';
+
+    if (prof.role === 'administrator' && viewAsParam) {
+      setIsViewAs(true);
+    } else if (prof.role === 'administrator') {
       router.replace('/admin');
+      return;
+    } else if (prof.role === 'director') {
+      router.replace('/director');
+      return;
+    } else if (prof.role === 'deputy') {
+      router.replace('/deputy');
       return;
     }
 
     setProfile(prof);
+    setSchool(prof.schools);
     setEditFullName(prof.full_name || '');
     setEditPhone(prof.phone || '');
-    setEditSchoolId(prof.school_id || '');
     setEditSubject(prof.subject || '');
     await refreshAll(prof);
+    setLoading(false);
+    flushOfflineQueue(prof);
   }
 
-  async function refreshAll(currentProf = profile) {
-    if (!currentProf) return;
+  async function refreshAll(profObj = profile) {
+    if (!profObj) return;
+    setRefreshing(true);
+    const sid = profObj.school_id;
+
     const [
-      { data: schData },
+      { data: rulesData },
       { data: subjData },
-      { data: ksqData },
+      { data: scClsData },
       { data: studData },
+      { data: periodData },
       { data: tcData },
       { data: subData },
-      { data: svcData },
       { data: scData },
-      { data: scClsData },
+      { data: planData },
+      { data: obsData },
+      { data: pracData },
+      { data: notifData },
+      { data: msgData },
+      { data: svcData },
     ] = await Promise.all([
-      supabase.from('schools').select('*').order('name'),
+      supabase.from('system_rules').select('*').eq('school_id', sid).maybeSingle(),
       supabase.from('subjects').select('*').order('name'),
-      supabase.from('ksq_periods').select('*, schools(name)').order('ksq_date'),
-      supabase.from('students').select('*, schools(name)').order('class_name').order('full_name'),
-      supabase.from('teacher_classes').select('*').eq('teacher_id', currentProf.id),
-      supabase.from('ksq_submissions').select('*, profiles(full_name), ksq_periods(title, ksq_date, eval_type, semester), schools(name)').order('confirmed_at', { ascending: false }),
+      supabase.from('school_classes').select('*').eq('school_id', sid).order('grade_level').order('section_index'),
+      supabase.from('students').select('*').eq('school_id', sid).order('class_name').order('full_name'),
+      supabase.from('ksq_periods').select('*').eq('school_id', sid).order('ksq_date'),
+      supabase.from('teacher_classes').select('*').eq('teacher_id', profObj.id),
+      supabase.from('ksq_submissions').select('*, ksq_periods(title, ksq_date, eval_type, semester)').eq('teacher_id', profObj.id).order('confirmed_at', { ascending: false }),
+      supabase.from('ksq_scores').select('*, students(full_name, class_name), ksq_submissions!inner(teacher_id, subject, class_name, ksq_period_id, confirmed_at, unlocked_until, ksq_periods(title, ksq_date, eval_type, semester))').eq('ksq_submissions.teacher_id', profObj.id),
+      supabase.from('development_plans').select('*').eq('school_id', sid).order('created_at', { ascending: false }),
+      supabase.from('lesson_observations').select('*, observer:profiles!lesson_observations_observer_id_fkey(full_name)').eq('teacher_id', profObj.id).order('observed_date', { ascending: false }),
+      supabase.from('successful_practices').select('*').eq('author_id', profObj.id).order('created_at', { ascending: false }),
+      supabase.from('notifications').select('*').eq('school_id', sid).order('created_at', { ascending: false }).limit(50),
+      supabase.from('support_messages').select('*').eq('sender_id', profObj.id).order('created_at', { ascending: false }),
       supabase.from('services').select('*').order('created_at', { ascending: false }),
-      supabase.from('school_classes').select('*').order('grade_level').order('section_index'),
-      supabase.from('ksq_scores').select('score, grade, is_absent, student_id, submission_id, students(full_name, class_name, school_id), ksq_submissions(subject, class_name, ksq_periods(eval_type, title))'),
     ]);
 
-    setSchools(schData || []);
+    if (rulesData) setRules({ ...DEFAULT_RULES, ...rulesData });
     setSubjects(subjData || []);
-    if (!onbSubject && subjData?.length) setOnbSubject(currentProf.subject || subjData[0].name);
-    setKsqPeriods(ksqData || []);
+    setSchoolClasses(scClsData || []);
     setStudents(studData || []);
+    setKsqPeriods(periodData || []);
     setMyClasses(tcData || []);
     setSubmissions(subData || []);
+    setMyScores(scData || []);
+    setPlans(planData || []);
+    setObservations(obsData || []);
+    setPractices(pracData || []);
+    setNotifications((notifData || []).filter((n) => !n.recipient_id || n.recipient_id === profObj.id || n.recipient_role === 'teacher' || n.recipient_role === 'all'));
+    setMyMessages(msgData || []);
     setServicesList(svcData || []);
-    setSchoolClasses(scClsData || []);
-    setAllScores(scData || []);
 
-    const { data: msgRows } = await supabase.from('support_messages').select('*').eq('sender_id', currentProf.id).order('created_at', { ascending: false });
-    setMyMessages(msgRows || []);
-
-    const { data: setRow } = await supabase.from('site_settings').select('*').eq('id', 1).maybeSingle();
-    if (setRow) setSiteSettings((prev) => ({ ...prev, ...setRow }));
-
-    if (!currentProf.school_id && schData?.length) {
-      setEditSchoolId(schData[0].id);
-      setEntrySchoolId(schData[0].id);
-    } else if (currentProf.school_id) {
-      setEntrySchoolId(currentProf.school_id);
-    }
-
-    if (tcData?.length) {
-      setEditClasses(tcData.map((c) => c.class_name));
-      if (!entrySubject) setEntrySubject(tcData[0].subject);
-      if (!entryClass) setEntryClass(tcData[0].class_name);
-      if (!semSubject) setSemSubject(tcData[0].subject);
-      if (!semClass) setSemClass(tcData[0].class_name);
-    } else {
-      if (!entrySubject && (currentProf.subject || subjData?.length)) setEntrySubject(currentProf.subject || subjData[0].name);
-      if (!editSubject && subjData?.length) setEditSubject(currentProf.subject || subjData[0].name);
-      if (!semSubject && subjData?.length) setSemSubject(currentProf.subject || subjData[0].name);
-      if (!semClass) setSemClass('5a');
-    }
-
-    if (!entryKsq && ksqData?.length) setEntryKsq(ksqData[0].id);
+    const firstSubj = tcData?.[0]?.subject || profObj.subject || subjData?.[0]?.name || '';
+    const firstCls = tcData?.[0]?.class_name || scClsData?.[0]?.class_name || '5a';
+    if (!entrySubject) setEntrySubject(firstSubj);
+    if (!entryClass) setEntryClass(firstCls);
+    if (!semSubject) setSemSubject(firstSubj);
+    if (!semClass) setSemClass(firstCls);
+    if (!newClassSubject) setNewClassSubject(firstSubj);
+    setRefreshing(false);
   }
 
+  // Filter periods by active entry tab (KSQ vs BSQ)
+  const entryModeType = activeTab === 'bsq_entry' ? 'BSQ' : 'KSQ';
+  const filteredPeriods = ksqPeriods.filter((p) => (p.eval_type || 'KSQ') === entryModeType);
+
   useEffect(() => {
-    if (profile && entrySubject && entryClass && entryKsq) {
+    if ((activeTab === 'ksq_entry' || activeTab === 'bsq_entry') && filteredPeriods.length > 0) {
+      const stillValid = filteredPeriods.some((p) => p.id === entryPeriodId);
+      if (!stillValid) setEntryPeriodId(filteredPeriods[0].id);
+    }
+  }, [activeTab, ksqPeriods.length]);
+
+  useEffect(() => {
+    if (profile && entrySubject && entryClass && entryPeriodId) {
       loadCurrentSubmission();
     }
-  }, [profile, entrySubject, entryClass, entryKsq]);
+  }, [profile?.id, entrySubject, entryClass, entryPeriodId]);
 
   async function loadCurrentSubmission() {
     const { data: sub } = await supabase
@@ -206,7 +253,7 @@ export default function MainDashboard() {
       .eq('teacher_id', profile.id)
       .eq('subject', entrySubject)
       .eq('class_name', entryClass)
-      .eq('ksq_period_id', entryKsq)
+      .eq('ksq_period_id', entryPeriodId)
       .maybeSingle();
 
     setCurrentSubmission(sub || null);
@@ -224,735 +271,813 @@ export default function MainDashboard() {
       setScoresMap({});
       setPrevScoresMap({});
     }
+    setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'saved');
   }
 
-  const SUBJECT_ORDER = [
-    'Azərbaycan dili', 'Ədəbiyyat',
-    'İngilis dili', 'Rus dili', 'Fransız dili', 'Alman dili',
-    'Riyaziyyat', 'İnformatika', 'Fizika', 'Kimya', 'Biologiya',
-    'Azərbaycan tarixi', 'Ümumi tarix', 'Tarix', 'Coğrafiya', 'Həyat bilgisi',
-    'Texnologiya', 'Təsviri incəsənət', 'Musiqi', 'Fiziki tərbiyə', 'Çağırışaqədərki hazırlıq'
-  ];
-  const sortedSubjects = [...subjects].sort((a, b) => {
-    const ia = SUBJECT_ORDER.indexOf(a.name);
-    const ib = SUBJECT_ORDER.indexOf(b.name);
-    if (ia !== -1 && ib !== -1) return ia - ib;
-    if (ia !== -1) return -1;
-    if (ib !== -1) return 1;
-    return a.name.localeCompare(b.name);
-  });
-
-  const isSuper = profile?.role === 'administrator';
-  const isAdmin = ['administrator', 'director', 'deputy'].includes(profile?.role);
-
-  function getRoleLabel(role) {
-    if (role === 'administrator') return 'Rəhbər';
-    if (role === 'director') return 'Direktor';
-    if (role === 'deputy') return 'Müavin';
-    return 'Müəllim';
+  function isSubmissionLocked(sub) {
+    if (!sub || !sub.confirmed_at) return false;
+    if (!sub.unlocked_until) return true;
+    return new Date(sub.unlocked_until).getTime() <= nowMs;
   }
 
-  const singleSchoolId = schools[0]?.id || profile?.school_id || null;
-  const filterBySchool = (arr) => arr;
+  const locked = isSubmissionLocked(currentSubmission);
+  const remainingMs = currentSubmission?.unlocked_until
+    ? new Date(currentSubmission.unlocked_until).getTime() - nowMs
+    : 0;
 
-  async function savePersonalInfo(e) {
-    e.preventDefault();
-    await supabase.from('profiles').update({
-      full_name: editFullName.trim(),
-      phone: editPhone.trim(),
-      school_id: editSchoolId || singleSchoolId || null,
-    }).eq('id', profile.id);
-    setStatusMsg('Şəxsi məlumatlarınız yeniləndi!');
-    await initDashboard();
-  }
+  // Auto-save handler with offline queue
+  function updateStudentScore(studentId, field, value) {
+    if (locked) return;
+    setScoresMap((prev) => {
+      const curr = prev[studentId] || { score: '', is_absent: false };
+      const nextItem = { ...curr, [field]: value };
+      if (field === 'is_absent' && value === true) nextItem.score = '';
+      const next = { ...prev, [studentId]: nextItem };
 
-  async function saveMySubject() {
-    await supabase.from('profiles').update({ subject: editSubject }).eq('id', profile.id);
-    setEntrySubject(editSubject);
-    setStatusMsg('Fənniniz yeniləndi!');
-    await initDashboard();
-  }
+      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+      setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'saving');
+      autoSaveTimerRef.current = setTimeout(() => {
+        persistScores(next, false);
+      }, 750);
 
-  async function addTeacherClassItem() {
-    if (!classToAdd) return;
-    if (editClasses.includes(classToAdd)) {
-      setStatusMsg(`${classToAdd} sinfi artıq siyahınızdadır.`);
-      return;
-    }
-    const next = [...editClasses, classToAdd];
-    setEditClasses(next);
-    const subj = profile.subject || editSubject || sortedSubjects[0]?.name || 'Ümumi';
-    await supabase.from('teacher_classes').insert({
-      teacher_id: profile.id,
-      school_id: profile.school_id || editSchoolId || null,
-      subject: subj,
-      class_name: classToAdd,
+      return next;
     });
-    setStatusMsg(`${classToAdd} sinfi aktiv edildi!`);
-    await refreshAll();
   }
 
-  async function removeTeacherClassItem(clsName) {
-    const next = editClasses.filter((x) => x !== clsName);
-    setEditClasses(next);
-    await supabase.from('teacher_classes').delete().eq('teacher_id', profile.id).eq('class_name', clsName);
-    setStatusMsg(`${clsName} sinfi çıxarıldı.`);
-    await refreshAll();
-  }
-
-  async function saveMyClasses() {
-    const subj = profile.subject || editSubject || subjects[0]?.name || 'Ümumi';
-    await supabase.from('teacher_classes').delete().eq('teacher_id', profile.id);
-    if (editClasses.length) {
-      await supabase.from('teacher_classes').insert(
-        editClasses.map((cls) => ({
-          teacher_id: profile.id,
-          school_id: profile.school_id || editSchoolId || null,
-          subject: subj,
-          class_name: cls,
-        }))
-      );
+  function queueOfflineSave(payload) {
+    try {
+      const raw = localStorage.getItem('quba04_offline_scores_queue');
+      const queue = raw ? JSON.parse(raw) : [];
+      queue.push({ ...payload, queuedAt: Date.now() });
+      localStorage.setItem('quba04_offline_scores_queue', JSON.stringify(queue));
+      setSyncStatus('pending');
+    } catch {
+      setSyncStatus('error');
     }
-    setStatusMsg('Sinifləriniz aktiv edildi!');
-    await refreshAll();
   }
 
-  async function saveScoresToDb(shouldConfirm) {
-    if (!profile || !entrySubject || !entryClass || !entryKsq) return;
-    let subId = currentSubmission?.id;
-    const activeSchId = isSuper ? (entrySchoolId || profile.school_id) : profile.school_id;
-    const wasConfirmed = Boolean(currentSubmission?.confirmed_at);
+  async function flushOfflineQueue(profObj = profile) {
+    if (typeof window === 'undefined' || !navigator.onLine || !profObj) return;
+    const raw = localStorage.getItem('quba04_offline_scores_queue');
+    if (!raw) return;
+    try {
+      const queue = JSON.parse(raw);
+      if (!Array.isArray(queue) || queue.length === 0) return;
+      for (const item of queue) {
+        await executeScoreUpsert(item.teacherId, item.schoolId, item.subject, item.className, item.periodId, item.scoresMap, item.prevScoresMap, false);
+      }
+      localStorage.removeItem('quba04_offline_scores_queue');
+      setSyncStatus('saved');
+      showToast('Oflayn saxlanılmış ballar sinxronizasiya edildi');
+      refreshAll(profObj);
+    } catch {
+      setSyncStatus('error');
+    }
+  }
 
-    if (!subId) {
-      const nowIso = new Date().toISOString();
-      const unlockedUntil = shouldConfirm ? new Date(Date.now() + 24 * 3600 * 1000).toISOString() : null;
-      const { data: created, error } = await supabase
+  async function executeScoreUpsert(teacherId, schoolId, subject, className, periodId, mapSnapshot, prevSnapshot, shouldConfirm) {
+    let subId = currentSubmission?.id;
+    const nowIso = new Date().toISOString();
+    const unlockIso = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+    const { data: existingSub } = await supabase
+      .from('ksq_submissions')
+      .select('id, confirmed_at, unlocked_until')
+      .eq('teacher_id', teacherId)
+      .eq('subject', subject)
+      .eq('class_name', className)
+      .eq('ksq_period_id', periodId)
+      .maybeSingle();
+
+    if (existingSub) {
+      subId = existingSub.id;
+      if (shouldConfirm) {
+        const { error } = await supabase
+          .from('ksq_submissions')
+          .update({
+            confirmed_at: nowIso,
+            unlocked_until: existingSub.unlocked_until || unlockIso,
+          })
+          .eq('id', subId);
+        if (error) throw error;
+      }
+    } else {
+      const { data: inserted, error } = await supabase
         .from('ksq_submissions')
         .insert({
-          teacher_id: profile.id,
-          school_id: activeSchId,
-          subject: entrySubject,
-          class_name: entryClass,
-          ksq_period_id: entryKsq,
+          teacher_id: teacherId,
+          school_id: schoolId,
+          subject,
+          class_name: className,
+          ksq_period_id: periodId,
           confirmed_at: shouldConfirm ? nowIso : null,
-          unlocked_until: unlockedUntil,
+          unlocked_until: shouldConfirm ? unlockIso : null,
         })
-        .select()
+        .select('id')
         .single();
-      if (error) return setStatusMsg(error.message);
-      subId = created.id;
-    } else if (shouldConfirm && !wasConfirmed) {
-      const unlockedUntil = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
-      await supabase.from('ksq_submissions').update({
-        confirmed_at: new Date().toISOString(),
-        unlocked_until: unlockedUntil,
-      }).eq('id', subId);
+      if (error) throw error;
+      subId = inserted.id;
     }
 
-    const classStudents = students.filter((s) => s.class_name === entryClass && (!activeSchId || s.school_id === activeSchId));
+    const classStudents = students.filter((s) => s.class_name === className);
     const upsertRows = [];
     const auditRows = [];
 
-    classStudents.forEach((s) => {
-      const entry = scoresMap[s.id];
-      if (!entry) return;
-      const isAbs = Boolean(entry.is_absent);
-      const val = isAbs ? null : (entry.score === '' || entry.score === undefined ? null : Number(entry.score));
-      if (isAbs || val !== null) {
-        upsertRows.push({
-          submission_id: subId,
-          student_id: s.id,
-          score: val,
-          is_absent: isAbs,
-        });
-        if (wasConfirmed && prevScoresMap[s.id] !== val) {
-          auditRows.push({
-            submission_id: subId,
-            student_id: s.id,
-            changed_by: profile.id,
-            school_id: activeSchId,
-            old_score: prevScoresMap[s.id] ?? null,
-            new_score: val,
-            note: isAbs ? 'Qaib qeyd edildi' : 'Bal redaktə edildi',
-          });
-        }
-      }
-    });
+    for (const st of classStudents) {
+      const entry = mapSnapshot[st.id];
+      if (!entry) continue;
+      const isAbsent = Boolean(entry.is_absent);
+      const rawScore = entry.score === '' || entry.score === null || entry.score === undefined ? null : Number(entry.score);
+      if (!isAbsent && rawScore === null) continue;
+      if (!isAbsent && (isNaN(rawScore) || rawScore < 0 || rawScore > 100)) continue;
 
-    if (upsertRows.length) {
-      const { error: upErr } = await supabase.from('ksq_scores').upsert(upsertRows, { onConflict: 'submission_id,student_id' });
-      if (upErr) return setStatusMsg(upErr.message);
+      upsertRows.push({
+        submission_id: subId,
+        student_id: st.id,
+        score: isAbsent ? null : Math.round(rawScore),
+        is_absent: isAbsent,
+      });
+
+      const prevVal = prevSnapshot[st.id] ?? null;
+      const nextVal = isAbsent ? null : Math.round(rawScore);
+      if (prevVal !== nextVal) {
+        auditRows.push({
+          submission_id: subId,
+          student_id: st.id,
+          changed_by: teacherId,
+          old_score: prevVal,
+          new_score: nextVal,
+          action_type: shouldConfirm ? 'confirm' : 'autosave',
+        });
+      }
     }
-    if (auditRows.length) {
+
+    if (upsertRows.length > 0) {
+      const { error: upErr } = await supabase.from('ksq_scores').upsert(upsertRows, { onConflict: 'submission_id,student_id' });
+      if (upErr) throw upErr;
+    }
+    if (auditRows.length > 0) {
       await supabase.from('score_audit_logs').insert(auditRows);
     }
-
-    setStatusMsg(shouldConfirm ? 'Ballar təsdiqləndi! 24 saat düzəliş müddəti başladı.' : 'Ballar qaralama kimi yadda saxlanıldı!');
-    await loadCurrentSubmission();
-    await refreshAll();
+    return subId;
   }
 
-  async function completeTeacherOnboarding(e) {
-    e.preventDefault();
-    if (!onbSubject || !onbClasses.length) {
-      setStatusMsg('Zəhmət olmasa fənninizi və ən azı 1 sinif seçin.');
+  async function persistScores(mapSnapshot = scoresMap, shouldConfirm = false) {
+    if (!profile || !entrySubject || !entryClass || !entryPeriodId) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      queueOfflineSave({
+        teacherId: profile.id,
+        schoolId: profile.school_id,
+        subject: entrySubject,
+        className: entryClass,
+        periodId: entryPeriodId,
+        scoresMap: mapSnapshot,
+        prevScoresMap,
+      });
       return;
     }
-    await supabase.from('profiles').update({ subject: onbSubject }).eq('id', profile.id);
-    await supabase.from('teacher_classes').delete().eq('teacher_id', profile.id);
-    await supabase.from('teacher_classes').insert(
-      onbClasses.map((cls) => ({
-        teacher_id: profile.id,
-        school_id: profile.school_id || null,
-        subject: onbSubject,
-        class_name: cls,
-      }))
-    );
-    setEntrySubject(onbSubject);
-    setEntryClass(onbClasses[0]);
-    setStatusMsg('Fənniniz və sinifləriniz aktiv edildi!');
-    await initDashboard();
+    setSyncStatus('saving');
+    try {
+      await executeScoreUpsert(profile.id, profile.school_id, entrySubject, entryClass, entryPeriodId, mapSnapshot, prevScoresMap, shouldConfirm);
+      setSyncStatus('saved');
+      if (shouldConfirm) {
+        showToast('Qiymətləndirmə yekun təsdiqləndi (24 saat redaktə pəncərəsi aktivdir)');
+        setShowConfirmModal(false);
+        await loadCurrentSubmission();
+        await refreshAll();
+      }
+    } catch (err) {
+      setSyncStatus('error');
+      if (shouldConfirm) showToast(err.message || 'Xəta baş verdi', 'error');
+    }
   }
 
   async function addTeacherKsqDate(e) {
     e.preventDefault();
-    const activeSchId = isSuper ? (entrySchoolId || profile.school_id) : profile.school_id;
-    const { data: created, error } = await supabase
+    if (!tKsqTitle.trim() || !tKsqDate) { showToast('Ad və tarixi daxil edin', 'error'); return; }
+    const { data, error } = await supabase
       .from('ksq_periods')
       .insert({
+        school_id: profile.school_id,
         title: tKsqTitle.trim(),
         ksq_date: tKsqDate,
-        eval_type: 'KSQ',
+        eval_type: entryModeType,
         semester: Number(tKsqSem),
-        school_id: activeSchId,
       })
       .select()
       .single();
-    if (error) return setStatusMsg(error.message);
-    setTKsqTitle(''); setTKsqDate('');
-    setShowTeacherKsqForm(false);
-    if (created?.id) setEntryKsq(created.id);
-    setStatusMsg('Yeni KSQ / BSQ tarixi əlavə edildi!');
+    if (error) { showToast(error.message, 'error'); return; }
+    showToast(`${entryModeType} tarixi əlavə edildi`);
+    setTKsqTitle('');
+    setTKsqDate('');
+    setShowKsqForm(false);
     await refreshAll();
+    if (data?.id) setEntryPeriodId(data.id);
   }
 
-  async function sendSupportMessage(e) {
+  async function addTeacherClassPair(e) {
     e.preventDefault();
+    if (!newClassSubject || !newClassName) return;
+    const { error } = await supabase.from('teacher_classes').insert({
+      teacher_id: profile.id,
+      subject: newClassSubject,
+      class_name: newClassName,
+    });
+    if (error) { showToast(error.message, 'error'); return; }
+    showToast(`${newClassName} (${newClassSubject}) əlavə edildi`);
+    refreshAll();
+  }
+
+  async function removeTeacherClassPair(id) {
+    const { error } = await supabase.from('teacher_classes').delete().eq('id', id);
+    if (error) { showToast(error.message, 'error'); return; }
+    showToast('Sinif-fənn əlaqəsi silindi');
+    refreshAll();
+  }
+
+  async function saveProfile(e) {
+    e.preventDefault();
+    const { error } = await supabase
+      .from('profiles')
+      .update({ full_name: editFullName.trim(), phone: editPhone.trim(), subject: editSubject })
+      .eq('id', profile.id);
+    if (error) { showToast(error.message, 'error'); return; }
+    showToast('Profil məlumatları yeniləndi');
+    refreshAll();
+  }
+
+  async function handlePlanStatus(planId, status) {
+    const { error } = await supabase.from('development_plans').update({ status, updated_at: new Date().toISOString() }).eq('id', planId);
+    if (error) { showToast(error.message, 'error'); return; }
+    showToast('Tapşırıq statusu yeniləndi');
+    refreshAll();
+  }
+
+  async function submitPractice(e) {
+    e.preventDefault();
+    if (!practiceForm.title.trim()) { showToast('Başlıq daxil edin', 'error'); return; }
+    const { error } = await supabase.from('successful_practices').insert({
+      school_id: profile.school_id,
+      author_id: profile.id,
+      title: practiceForm.title.trim(),
+      subject: practiceForm.subject || editSubject || null,
+      class_name: practiceForm.class_name || null,
+      description: practiceForm.description,
+      impact_summary: practiceForm.impact_summary,
+      status: 'pending',
+    });
+    if (error) { showToast(error.message, 'error'); return; }
+    showToast('Uğurlu təcrübə təqdim edildi');
+    setPracticeForm({ title: '', subject: '', class_name: '', description: '', impact_summary: '' });
+    refreshAll();
+  }
+
+  async function sendSupportMsg(e) {
+    e.preventDefault();
+    if (!msgTitle.trim() || !msgBody.trim()) { showToast('Başlıq və mətn daxil edin', 'error'); return; }
     const { error } = await supabase.from('support_messages').insert({
       sender_id: profile.id,
-      school_id: profile.school_id || null,
-      title: msgTitle.trim() ? `${msgCategory}: ${msgTitle.trim()}` : msgCategory,
+      school_id: profile.school_id,
+      category: msgCategory,
+      title: msgTitle.trim(),
       message: msgBody.trim(),
     });
-    if (error) return setStatusMsg(error.message);
-    setMsgTitle(''); setMsgBody('');
-    setStatusMsg('Mesajınız rəhbərliyə göndərildi!');
-    await refreshAll();
+    if (error) { showToast(error.message, 'error'); return; }
+    showToast('Mesaj rəhbərliyə göndərildi');
+    setMsgTitle('');
+    setMsgBody('');
+    refreshAll();
   }
 
-  async function logout() {
-    await supabase.auth.signOut();
-    router.push('/');
-  }
+  // Derived lists
+  const myClassNames = [...new Set(myClasses.map((c) => c.class_name))].sort((a, b) => a.localeCompare(b, 'az', { numeric: true }));
+  const mySubjects = [...new Set([...myClasses.map((c) => c.subject), profile?.subject].filter(Boolean))];
+  const availableClasses = schoolClasses.length ? schoolClasses.map((c) => c.class_name) : STANDARD_CLASSES;
 
-  const visibleStudents = filterBySchool(students);
-  const visibleSchoolClasses = filterBySchool(schoolClasses).map((c) => c.class_name);
-  const dynamicClasses = Array.from(new Set([...STANDARD_CLASSES, ...visibleSchoolClasses, ...visibleStudents.map((s) => s.class_name)]));
-  const visibleSubmissions = filterBySchool(submissions);
-
-  const gradeCounts = { 2: 0, 3: 0, 4: 0, 5: 0 };
-  let scoreSum = 0;
-  let scoreCount = 0;
-  allScores.forEach((sc) => {
-    if (!sc.is_absent && sc.grade) gradeCounts[sc.grade]++;
-    if (!sc.is_absent && sc.score !== null && sc.score !== undefined) {
-      scoreSum += Number(sc.score);
-      scoreCount++;
-    }
+  const entryStudents = students.filter((s) => s.class_name === entryClass);
+  const gradedEntryList = entryStudents.filter((s) => {
+    const e = scoresMap[s.id];
+    return e && !e.is_absent && e.score !== '' && e.score !== null && e.score !== undefined;
   });
-  const avgScore = scoreCount ? (scoreSum / scoreCount).toFixed(1) : '—';
+  const absentEntryList = entryStudents.filter((s) => scoresMap[s.id]?.is_absent);
+  const entryAvg = gradedEntryList.length
+    ? (gradedEntryList.reduce((acc, s) => acc + Number(scoresMap[s.id].score), 0) / gradedEntryList.length).toFixed(1)
+    : '—';
 
-  // Semester calculation for selected class & subject
-  const semStudents = visibleStudents.filter((s) => s.class_name === semClass);
-  const semRows = semStudents.map((st) => {
-    const stScores = allScores.filter(
-      (sc) => sc.student_id === st.id && !sc.is_absent && sc.score !== null && sc.ksq_submissions?.subject === semSubject
+  const myGradedScores = myScores.filter((s) => !s.is_absent && s.score !== null && s.score !== undefined);
+  const overallAvg = myGradedScores.length
+    ? (myGradedScores.reduce((a, b) => a + Number(b.score), 0) / myGradedScores.length).toFixed(1)
+    : '—';
+
+  // Semester & Annual computation
+  const semStudents = students.filter((s) => s.class_name === semClass);
+  function getStudentSemesterData(studentId, semesterNum) {
+    const stScores = myScores.filter((sc) =>
+      sc.student_id === studentId &&
+      sc.ksq_submissions?.subject === semSubject &&
+      sc.ksq_submissions?.class_name === semClass &&
+      Number(sc.ksq_submissions?.ksq_periods?.semester || 1) === Number(semesterNum) &&
+      !sc.is_absent &&
+      sc.score !== null
     );
-    const ksqVals = stScores.filter((x) => (x.ksq_submissions?.ksq_periods?.eval_type || 'KSQ') === 'KSQ').map((x) => Number(x.score));
-    const bsqVals = stScores.filter((x) => x.ksq_submissions?.ksq_periods?.eval_type === 'BSQ').map((x) => Number(x.score));
-    const ksqAvg = ksqVals.length ? ksqVals.reduce((a, b) => a + b, 0) / ksqVals.length : null;
-    const bsqVal = bsqVals.length ? bsqVals[bsqVals.length - 1] : null;
-    let semScore = null;
-    if (ksqAvg !== null && bsqVal !== null) semScore = Math.round(ksqAvg * 0.4 + bsqVal * 0.6);
-    else if (ksqAvg !== null) semScore = Math.round(ksqAvg);
-    else if (bsqVal !== null) semScore = bsqVal;
-    return {
-      student: st,
-      ksqAvg: ksqAvg !== null ? ksqAvg.toFixed(1) : '—',
-      bsqVal: bsqVal !== null ? bsqVal : '—',
-      semScore: semScore !== null ? semScore : '—',
-      semGrade: semScore !== null ? calculateGrade(semScore) : null,
-    };
-  });
+    const ksqVals = stScores.filter((sc) => (sc.ksq_submissions?.ksq_periods?.eval_type || 'KSQ') === 'KSQ').map((sc) => Number(sc.score));
+    const bsqItem = stScores.find((sc) => sc.ksq_submissions?.ksq_periods?.eval_type === 'BSQ');
+    return computeSemesterResult(ksqVals, bsqItem ? Number(bsqItem.score) : null, rules);
+  }
 
-  const entryStudents = students.filter((s) => s.class_name === entryClass && (!entrySchoolId || s.school_id === entrySchoolId));
-  const isConfirmed = Boolean(currentSubmission?.confirmed_at);
-  const unlockedUntilMs = currentSubmission?.unlocked_until ? new Date(currentSubmission.unlocked_until).getTime() : 0;
-  const isLocked = isConfirmed && nowMs > unlockedUntilMs;
+  function exportSemesterExcel(isAnnual = false) {
+    const rows = semStudents.map((st, idx) => {
+      if (!isAnnual) {
+        const res = getStudentSemesterData(st.id, semNumber);
+        return {
+          '№': idx + 1,
+          'Şagird': st.full_name,
+          'KSQ orta': res.ksqAvg ?? '—',
+          'BSQ': res.bsqVal ?? '—',
+          'Yarımillik bal': res.semScore ?? '—',
+          'Qiymət': res.semGrade ?? '—',
+          'Qeyd': res.formulaText,
+        };
+      }
+      const s1 = getStudentSemesterData(st.id, 1);
+      const s2 = getStudentSemesterData(st.id, 2);
+      const annScore = s1.semScore !== null && s2.semScore !== null
+        ? Math.round((s1.semScore + s2.semScore) / 2)
+        : (s1.semScore ?? s2.semScore);
+      const annGrade = annScore !== null ? calculateGradeWithRules(annScore, rules) : null;
+      return {
+        '№': idx + 1,
+        'Şagird': st.full_name,
+        'I Yarımil': s1.semScore ?? '—',
+        'II Yarımil': s2.semScore ?? '—',
+        'İllik bal': annScore ?? '—',
+        'İllik qiymət': annGrade ?? '—',
+        'Status': s1.semScore !== null && s2.semScore !== null ? 'Tam' : 'Natamam',
+      };
+    });
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), isAnnual ? 'İllik' : `Yarımil_${semNumber}`);
+    XLSX.writeFile(wb, `${semClass}_${semSubject}_${isAnnual ? 'Illik' : `Yarimil_${semNumber}`}.xlsx`);
+    showToast('Excel faylı endirildi');
+  }
 
-  const navBtn = (view, label, Icon) => (
-    <button
-      onClick={() => { setActiveView(view); setSidebarOpen(false); }}
-      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm transition ${
-        activeView === view ? 'bg-indigo-600 text-white font-semibold shadow-sm' : 'text-slate-600 hover:bg-indigo-50 hover:text-indigo-700'
-      }`}
-    >
-      <Icon className="w-4 h-4 shrink-0" />
-      <span className="truncate">{label}</span>
-    </button>
-  );
+  // Teacher-scoped student development map
+  const analysisStudents = students.filter((s) => myClassNames.includes(s.class_name));
+  const activeStudentId = selectedStudentId || analysisStudents[0]?.id || '';
+  const studentMap = activeStudentId ? computeStudentDevelopmentMap(activeStudentId, myScores, rules) : null;
+
+  // Teacher tasks
+  const myTasks = plans.filter((p) => !p.class_name || myClassNames.includes(p.class_name));
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#F4F7FB] flex items-center justify-center">
+        <div className="text-center space-y-3">
+          <div className="w-10 h-10 border-4 border-[#3478DB] border-t-transparent rounded-full animate-spin mx-auto" />
+          <p className="text-sm font-medium text-[#172B4D]">Müəllim kabineti yüklənir...</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
-      <header className="no-print bg-white border-b border-slate-200 min-h-16 py-2 px-3 sm:px-6 flex items-center justify-between gap-2 sticky top-0 z-30">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <button onClick={() => setSidebarOpen(!sidebarOpen)} className="lg:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100">
-            {sidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-          </button>
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shadow-sm">
-            <GraduationCap className="w-5 h-5" />
+    <div className="min-h-screen bg-[#F4F7FB] text-[#172B4D] flex flex-col">
+      {isViewAs && (
+        <div className="bg-[#172B4D] text-white px-4 py-2.5 flex items-center justify-between text-xs font-medium print:hidden">
+          <div className="flex items-center gap-2">
+            <Shield className="w-4 h-4 text-[#159B75]" />
+            <span>İdarəetmə Baxışı Aktivdir: Hazırda <strong>Müəllim Kabineti</strong>nə Rəhbər səlahiyyəti ilə baxırsınız.</span>
           </div>
-          <div>
-            <h1 className="font-bold text-slate-900 text-xs sm:text-base truncate">Məktəb Qiymətləndirmə Portalı</h1>
-            <p className="text-[11px] sm:text-xs text-slate-500 truncate">
-              {profile?.full_name} • <span className="font-semibold text-indigo-600">{getRoleLabel(profile?.role)}</span>
+          <button onClick={() => router.push('/admin')} className="inline-flex items-center gap-1.5 bg-white/15 hover:bg-white/25 px-3 py-1 rounded-lg transition">
+            <ArrowLeft className="w-3.5 h-3.5" /> Rəhbər Panelinə Qayıt
+          </button>
+        </div>
+      )}
+
+      {toast && (
+        <div className={`fixed top-5 right-5 z-50 px-4 py-3 rounded-xl shadow-lg text-sm font-medium text-white ${toast.type === 'error' ? 'bg-red-600' : 'bg-[#159B75]'}`}>
+          {toast.msg}
+        </div>
+      )}
+
+      {/* Confirm Review Modal */}
+      {showConfirmModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl">
+            <h3 className="text-base font-bold text-[#172B4D]">Yekun Təsdiq Öncəsi Yoxlama</h3>
+            <p className="text-xs text-slate-600">
+              <strong>{entryClass}</strong> sinfi • <strong>{entrySubject}</strong> fənni üzrə qiymətləndirməni təsdiqləməyə hazırsınız. Təsdiqdən sonra 24 saat ərzində düzəliş etmək mümkün olacaq, sonra cədvəl avtomatik kilidlənəcək.
             </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2.5">
-          {isAdmin && (
-            <button onClick={() => router.push('/admin')} className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold hover:bg-amber-100 transition">
-              <ShieldCheck className="w-4 h-4" /> Admin Panelə Keç
-            </button>
-          )}
-          <button onClick={logout} className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs sm:text-sm text-slate-600 hover:bg-slate-100 flex items-center gap-1.5">
-            <LogOut className="w-4 h-4" /> Çıxış
-          </button>
-        </div>
-      </header>
-
-      {/* Mandatory Teacher Onboarding Modal */}
-      {profile?.role === 'teacher' && (!profile.subject || myClasses.length === 0) && (
-        <div className="fixed inset-0 z-40 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl border border-slate-200 space-y-5 max-h-[90vh] overflow-y-auto">
-            <div>
-              <span className="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold">İlk Addım</span>
-              <h2 className="text-xl font-bold text-slate-900 mt-2">Fənninizi və Siniflərinizi Seçin</h2>
-              <p className="text-xs text-slate-500 mt-0.5">Əsas ekrana keçmək üçün tədris etdiyiniz fənni və ən azı bir sinfi seçib aktiv edin.</p>
+            <div className="grid grid-cols-3 gap-2 bg-[#F4F7FB] p-3 rounded-xl text-center text-xs">
+              <div><div className="text-slate-500">Yazılıb</div><div className="font-bold text-[#159B75]">{gradedEntryList.length}</div></div>
+              <div><div className="text-slate-500">Qayıb</div><div className="font-bold text-amber-600">{absentEntryList.length}</div></div>
+              <div><div className="text-slate-500">Boş</div><div className="font-bold text-slate-700">{Math.max(0, entryStudents.length - gradedEntryList.length - absentEntryList.length)}</div></div>
             </div>
-            <form onSubmit={completeTeacherOnboarding} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1.5">Fənniniz</label>
-                <select required value={onbSubject} onChange={(e) => setOnbSubject(e.target.value)} className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm bg-white">
-                  {sortedSubjects.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1.5">Dərs dediyiniz siniflər (2–11)</label>
-                <div className="grid grid-cols-4 sm:grid-cols-5 gap-2">
-                  {dynamicClasses.map((c) => {
-                    const checked = onbClasses.includes(c);
-                    return (
-                      <label key={c} className={`flex items-center gap-2 p-2.5 rounded-xl border cursor-pointer text-xs font-semibold transition ${checked ? 'border-indigo-500 bg-indigo-50 text-indigo-700' : 'border-slate-200'}`}>
-                        <input type="checkbox" checked={checked} onChange={(e) => setOnbClasses(e.target.checked ? [...onbClasses, c] : onbClasses.filter((x) => x !== c))} />
-                        <span>{c}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-              <button type="submit" className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold shadow-sm transition">
-                Aktiv Et və Əsas Ekrana Keç
-              </button>
-            </form>
+            <div className="flex justify-end gap-2 pt-2">
+              <button onClick={() => setShowConfirmModal(false)} className="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 text-slate-700">Ləğv et</button>
+              <button onClick={() => persistScores(scoresMap, true)} className="px-4 py-2 rounded-xl text-xs font-semibold bg-[#159B75] text-white">Təsdiqlə və Kilidi Başlat</button>
+            </div>
           </div>
         </div>
       )}
 
-      <div className="flex-1 flex max-w-7xl w-full mx-auto">
-        <aside className={`no-print ${sidebarOpen ? 'fixed inset-y-16 left-0 z-40 block' : 'hidden'} lg:block w-64 shrink-0 bg-white border-r border-slate-200 p-4 space-y-2 overflow-y-auto`}>
-          {navBtn('stats', siteSettings.menu_stats || 'Statistika & Yarımillik', BarChart3)}
-
-          <div className="pt-1">
-            <button onClick={() => setOpenMyInfo(!openMyInfo)} className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-100 transition">
-              <span className="flex items-center gap-2.5"><User className="w-4 h-4 text-indigo-600" /> {siteSettings.menu_my_info || "Məlumatlarım"}</span>
-              {openMyInfo ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-            </button>
-            {openMyInfo && (
-              <div className="pl-4 mt-1 space-y-1 border-l-2 border-indigo-100 ml-3">
-                {navBtn('my-profile', 'Şəxsi məlumatlar', User)}
-                {navBtn('my-classes', 'Siniflərim (2–11)', Users)}
-                {navBtn('my-subject', 'Müəllimin fənni', BookOpen)}
-              </div>
-            )}
+      <div className="flex flex-1 min-h-0">
+        {/* Sidebar */}
+        <aside className="w-64 bg-white border-r border-slate-200 flex flex-col shrink-0 print:hidden">
+          <div className="p-5 border-b border-slate-100">
+            <div className="text-xs font-semibold uppercase tracking-wider text-[#3478DB]">Müəllim Kabineti</div>
+            <div className="font-bold text-sm text-[#172B4D] mt-1 truncate">{profile?.full_name}</div>
+            <div className="text-xs text-slate-500 truncate mt-0.5">{school?.name || 'Quba 4 №-li məktəb-lisey'}</div>
           </div>
 
-          {navBtn('confirmed-ksqs', 'Təsdiq edilmiş KSQ-lər', CheckCircle2)}
-          {navBtn('semester', 'Yarımillik Hesablama', Calculator)}
-          {navBtn('quality', 'Keyfiyyət və Kəmiyyət %', Award)}
-          {navBtn('support', 'Rəhbərliyə Yaz', MessageSquare)}
+          <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+            {MENU_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => setActiveTab(item.id)}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition ${
+                    active ? 'bg-[#3478DB] text-white shadow-sm' : 'text-slate-600 hover:bg-[#EAF2FF] hover:text-[#172B4D]'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </button>
+              );
+            })}
 
-          <div className="pt-1">
-            <button onClick={() => { setOpenServices(!openServices); setActiveView('services'); }} className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold transition ${activeView === 'services' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-700 hover:bg-slate-100'}`}>
-              <span className="flex items-center gap-2.5"><Layers className="w-4 h-4 text-emerald-600" /> {siteSettings.menu_services || "Xidmətlər"}</span>
-              {openServices ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-            </button>
-            {openServices && (
-              <div className="pl-4 mt-1 space-y-1 border-l-2 border-emerald-100 ml-3 text-xs text-slate-600">
-                <button onClick={() => setActiveView('services')} className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-slate-100">Bütün xidmətlər ({servicesList.length})</button>
+            {servicesList.length > 0 && (
+              <div className="pt-3 mt-3 border-t border-slate-100">
+                <div className="px-3 text-[10px] font-bold uppercase text-slate-400 mb-1">Xidmətlər</div>
+                {servicesList.map((sv) => (
+                  <a key={sv.id} href={sv.url} target="_blank" rel="noreferrer" className="flex items-center justify-between px-3 py-2 rounded-xl text-xs text-slate-600 hover:bg-[#EAF2FF]">
+                    <span className="truncate">{sv.title}</span>
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                  </a>
+                ))}
               </div>
             )}
-          </div>
+          </nav>
 
-          {isAdmin && (
-            <div className="pt-2 border-t border-slate-100">
-              <button onClick={() => router.push('/admin')} className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-semibold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 transition">
-                <span className="flex items-center gap-2.5"><ShieldCheck className="w-4 h-4 text-amber-600" /> {siteSettings.menu_admin || "Admin Panel"}</span>
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          )}
+          <div className="p-3 border-t border-slate-100 space-y-2">
+            <button onClick={() => refreshAll()} disabled={refreshing} className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold bg-[#EAF2FF] text-[#3478DB] hover:bg-blue-100 transition">
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} /> Yenilə
+            </button>
+            <button onClick={async () => { await supabase.auth.signOut(); router.push('/'); }} className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-red-50 hover:text-red-600 transition">
+              <LogOut className="w-3.5 h-3.5" /> Çıxış
+            </button>
+          </div>
         </aside>
 
-        <main className="flex-1 p-4 sm:p-6 space-y-6 overflow-x-hidden">
-          {statusMsg && (
-            <div className="no-print p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm flex justify-between items-center shadow-sm">
-              <span>{statusMsg}</span>
-              <button onClick={() => setStatusMsg('')} className="text-xs font-bold px-2 py-1 rounded-lg hover:bg-emerald-100">Bağla</button>
-            </div>
-          )}
-
-          {/* ANA SƏHİFƏ / STATİSTİKA */}
-          {activeView === 'stats' && (
+        {/* Main */}
+        <main className="flex-1 p-6 overflow-y-auto space-y-6">
+          {/* 1. OVERVIEW */}
+          {activeTab === 'overview' && (
             <div className="space-y-6">
-              <div className="bg-gradient-to-r from-indigo-600 via-indigo-700 to-slate-900 rounded-3xl p-6 sm:p-8 text-white shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="bg-gradient-to-r from-[#172B4D] to-[#3478DB] text-white p-6 rounded-2xl flex flex-wrap items-center justify-between gap-4 shadow-sm">
                 <div>
-                  <span className="px-3 py-1 rounded-full bg-white/15 text-xs font-semibold">{getRoleLabel(profile?.role)} Kabineti</span>
-                  <h2 className="text-2xl font-extrabold mt-2">Xoş gəlmisiniz, {profile?.full_name}!</h2>
-                  <p className="text-indigo-100 text-xs sm:text-sm mt-1">
-                    {schools.find((s) => s.id === profile?.school_id)?.name || 'Quba şəhər Hikmət Hüseynov adına 4 nömrəli humanitar fənnlər təmayüllü məktəb-lisey'}
-                  </p>
+                  <div className="text-xs uppercase tracking-wider text-blue-200 font-semibold">Müəllim Kabineti</div>
+                  <h1 className="text-2xl font-bold mt-1">Xoş gəlmisiniz, {profile?.full_name}!</h1>
+                  <p className="text-xs text-blue-100 mt-1">{mySubjects.length ? `Fənn(lər): ${mySubjects.join(', ')}` : 'Fənn və siniflərinizi "Mənim siniflərim" bölməsindən əlavə edin.'}</p>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  <button onClick={() => setActiveView('my-classes')} className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm transition">
-                    KSQ / BSQ Daxil et
-                  </button>
-                  <button onClick={() => setActiveView('my-classes')} className="px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold text-xs sm:text-sm transition">
-                    Siniflərim ({myClasses.length})
-                  </button>
+                <div className="flex gap-2">
+                  <button onClick={() => setActiveTab('ksq_entry')} className="px-4 py-2.5 rounded-xl bg-[#159B75] text-white text-xs font-semibold hover:opacity-90">KSQ Daxil Et</button>
+                  <button onClick={() => setActiveTab('bsq_entry')} className="px-4 py-2.5 rounded-xl bg-white/15 text-white text-xs font-semibold hover:bg-white/25">BSQ Daxil Et</button>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-                  <p className="text-xs font-semibold text-slate-500 uppercase">Aktiv Siniflərim</p>
-                  <p className="text-2xl font-extrabold text-indigo-600 mt-1">{myClasses.length}</p>
+                <div className="bg-white p-4 rounded-2xl border border-slate-200">
+                  <div className="text-xs text-slate-500">Aktiv Siniflərim</div>
+                  <div className="text-2xl font-bold text-[#172B4D] mt-1">{myClassNames.length}</div>
                 </div>
-                <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-                  <p className="text-xs font-semibold text-slate-500 uppercase">Məktəb Şagirdləri</p>
-                  <p className="text-2xl font-extrabold text-emerald-600 mt-1">{visibleStudents.length}</p>
+                <div className="bg-white p-4 rounded-2xl border border-slate-200">
+                  <div className="text-xs text-slate-500">Təsdiqlənmiş Cədvəl</div>
+                  <div className="text-2xl font-bold text-[#159B75] mt-1">{submissions.filter((s) => s.confirmed_at).length}</div>
                 </div>
-                <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-                  <p className="text-xs font-semibold text-slate-500 uppercase">Yazılmış Summativ</p>
-                  <p className="text-2xl font-extrabold text-amber-600 mt-1">{visibleSubmissions.length}</p>
+                <div className="bg-white p-4 rounded-2xl border border-slate-200">
+                  <div className="text-xs text-slate-500">Orta Balım</div>
+                  <div className="text-2xl font-bold text-[#3478DB] mt-1">{overallAvg}</div>
                 </div>
-                <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-                  <p className="text-xs font-semibold text-slate-500 uppercase">Orta Bal</p>
-                  <p className="text-2xl font-extrabold text-slate-900 mt-1">{avgScore}</p>
+                <div className="bg-white p-4 rounded-2xl border border-slate-200">
+                  <div className="text-xs text-slate-500">Dərs Müşahidələrim</div>
+                  <div className="text-2xl font-bold text-amber-600 mt-1">{observations.length}</div>
                 </div>
               </div>
 
+              {myClasses.length === 0 && (
+                <div className="bg-amber-50 border border-amber-200 p-5 rounded-2xl flex items-center justify-between gap-4">
+                  <div className="text-xs text-amber-900">
+                    <strong>Başlanğıc addımı:</strong> Hələ dərs dediyiniz sinif və fənn əlavə etməmisiniz. KSQ və BSQ daxil etmək üçün siniflərinizi təyin edin.
+                  </div>
+                  <button onClick={() => setActiveTab('classes')} className="px-4 py-2 rounded-xl bg-[#3478DB] text-white text-xs font-semibold shrink-0">Sinif Əlavə Et</button>
+                </div>
+              )}
             </div>
           )}
 
-          {/* YARIMİLLİK HESABLAMA (SOL MENYUDAN) */}
-          {activeView === 'semester' && (
-            <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-lg font-bold text-slate-900">Məktəb üzrə Yarımillik Qiymət Cədvəli</h2>
-                  <p className="text-xs text-slate-500">BSQ varsa (KSQ orta × 0.4 + BSQ × 0.6), yoxdursa KSQ orta balı əsasında hesablanır</p>
+          {/* 2. MY CLASSES */}
+          {activeTab === 'classes' && (
+            <div className="space-y-6">
+              <form onSubmit={addTeacherClassPair} className="bg-white p-5 rounded-2xl border border-slate-200 flex flex-wrap items-end gap-3">
+                <div className="flex-1 min-w-[180px]">
+                  <label className="block text-xs font-semibold mb-1">Fənn</label>
+                  <select value={newClassSubject} onChange={(e) => setNewClassSubject(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                    {subjects.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
+                  </select>
                 </div>
-                <div className="flex gap-2">
-                  <select value={semClass} onChange={(e) => setSemClass(e.target.value)} className="border rounded-xl px-3 py-1.5 text-xs bg-white">
-                    {dynamicClasses.map((c) => <option key={c} value={c}>{c} sinfi</option>)}
+                <div className="w-40">
+                  <label className="block text-xs font-semibold mb-1">Sinif</label>
+                  <select value={newClassName} onChange={(e) => setNewClassName(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                    {availableClasses.map((c) => <option key={c} value={c}>{c}</option>)}
                   </select>
-                  <select value={semSubject} onChange={(e) => setSemSubject(e.target.value)} className="border rounded-xl px-3 py-1.5 text-xs bg-white">
-                    {sortedSubjects.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
-                  </select>
-                  <button onClick={() => window.print()} className="no-print px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 hover:bg-slate-50">
-                    <Printer className="w-3.5 h-3.5" /> Çap / PDF
-                  </button>
+                </div>
+                <button type="submit" className="px-4 py-2 rounded-xl bg-[#3478DB] text-white text-xs font-semibold inline-flex items-center gap-1.5">
+                  <Plus className="w-4 h-4" /> Əlavə Et
+                </button>
+              </form>
+
+              <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {myClasses.map((tc) => {
+                  const stCount = students.filter((s) => s.class_name === tc.class_name).length;
+                  return (
+                    <div key={tc.id} className="bg-white p-4 rounded-2xl border border-slate-200 flex items-center justify-between">
+                      <div>
+                        <div className="font-bold text-sm">{tc.class_name} — {tc.subject}</div>
+                        <div className="text-xs text-slate-500 mt-0.5">{stCount} şagird</div>
+                      </div>
+                      <button onClick={() => removeTeacherClassPair(tc.id)} className="text-xs text-red-600 hover:underline font-semibold">Sil</button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* 3 & 5. KSQ & BSQ ENTRY */}
+          {(activeTab === 'ksq_entry' || activeTab === 'bsq_entry') && (
+            <div className="space-y-4">
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="text-base font-bold text-[#172B4D]">{entryModeType} Ballarının Daxil Edilməsi (Avtomatik Yadda Saxlama)</h2>
+
+                  {/* Top-right Sync Status Indicator */}
+                  <div className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold ${
+                    syncStatus === 'saved' ? 'bg-emerald-50 text-[#159B75]'
+                      : syncStatus === 'saving' ? 'bg-blue-50 text-[#3478DB]'
+                      : syncStatus === 'offline' ? 'bg-slate-100 text-slate-600'
+                      : syncStatus === 'pending' ? 'bg-amber-50 text-amber-700'
+                      : 'bg-red-50 text-red-600'
+                  }`}>
+                    {syncStatus === 'saved' && <><Cloud className="w-3.5 h-3.5" /> Yadda saxlandı</>}
+                    {syncStatus === 'saving' && <><RefreshCw className="w-3.5 h-3.5 animate-spin" /> Yadda saxlanılır...</>}
+                    {syncStatus === 'offline' && <><WifiOff className="w-3.5 h-3.5" /> İnternet bağlantısı yoxdur</>}
+                    {syncStatus === 'pending' && <><Wifi className="w-3.5 h-3.5" /> Sinxronizasiya gözlənilir</>}
+                    {syncStatus === 'error' && <><AlertCircle className="w-3.5 h-3.5" /> Yadda saxlanılmadı</>}
+                  </div>
+                </div>
+
+                <div className="grid md:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Fənn</label>
+                    <select value={entrySubject} onChange={(e) => setEntrySubject(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                      {(mySubjects.length ? mySubjects : subjects.map((s) => s.name)).map((s) => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Sinif</label>
+                    <select value={entryClass} onChange={(e) => setEntryClass(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                      {(myClassNames.length ? myClassNames : availableClasses).map((c) => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">{entryModeType} Tarixi</label>
+                    <select value={entryPeriodId} onChange={(e) => setEntryPeriodId(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                      {filteredPeriods.map((p) => <option key={p.id} value={p.id}>{p.title} ({p.ksq_date})</option>)}
+                    </select>
+                  </div>
+                  <div className="flex items-end">
+                    <button onClick={() => setShowKsqForm(!showKsqForm)} className="w-full px-3 py-2 rounded-xl bg-[#EAF2FF] text-[#3478DB] text-xs font-semibold">
+                      + Yeni {entryModeType} Tarixi
+                    </button>
+                  </div>
+                </div>
+
+                {showKsqForm && (
+                  <form onSubmit={addTeacherKsqDate} className="p-3 bg-[#F4F7FB] rounded-xl flex flex-wrap gap-2 items-end">
+                    <input type="text" placeholder={`Məs: ${entryModeType}-1`} value={tKsqTitle} onChange={(e) => setTKsqTitle(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-200 text-xs" />
+                    <input type="date" value={tKsqDate} onChange={(e) => setTKsqDate(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-200 text-xs" />
+                    <select value={tKsqSem} onChange={(e) => setTKsqSem(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-200 text-xs">
+                      <option value="1">I Yarımil</option>
+                      <option value="2">II Yarımil</option>
+                    </select>
+                    <button type="submit" className="px-3 py-2 rounded-lg bg-[#159B75] text-white text-xs font-semibold">Əlavə Et</button>
+                  </form>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 text-xs">
+                  <div className="flex items-center gap-3">
+                    <span>Sinif üzrə orta bal: <strong className="text-[#3478DB]">{entryAvg}</strong></span>
+                    {currentSubmission?.confirmed_at && (
+                      locked ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-red-50 text-red-700 font-semibold"><Lock className="w-3 h-3" /> Kilidlənib</span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 font-semibold"><Unlock className="w-3 h-3" /> Redaktə müddəti: {formatDuration(remainingMs)}</span>
+                      )
+                    )}
+                  </div>
+                  {!locked && (
+                    <button onClick={() => setShowConfirmModal(true)} className="px-4 py-2 rounded-xl bg-[#159B75] text-white font-semibold hover:opacity-90">
+                      Yekun təsdiq et
+                    </button>
+                  )}
                 </div>
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr className="bg-slate-50 border-b text-xs text-slate-600 uppercase">
-                      <th className="py-2.5 px-4">Şagird</th>
-                      <th className="py-2.5 px-4">KSQ Orta</th>
-                      <th className="py-2.5 px-4">BSQ</th>
-                      <th className="py-2.5 px-4">Yarımillik Bal</th>
-                      <th className="py-2.5 px-4 text-center">Yarımillik Qiymət</th>
+
+              <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-[#F4F7FB] text-slate-600 font-semibold border-b border-slate-200">
+                    <tr>
+                      <th className="p-3 w-12">№</th>
+                      <th className="p-3">Şagirdin Adı, Soyadı</th>
+                      <th className="p-3 w-32">Bal (0–100)</th>
+                      <th className="p-3 w-24">Qiymət</th>
+                      <th className="p-3 w-28">Qayıb (İ.E)</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y">
-                    {semRows.length ? semRows.map((r) => (
-                      <tr key={r.student.id}>
-                        <td className="py-2.5 px-4 font-medium">{r.student.full_name}</td>
-                        <td className="py-2.5 px-4">{r.ksqAvg}</td>
-                        <td className="py-2.5 px-4">{r.bsqVal}</td>
-                        <td className="py-2.5 px-4 font-semibold">{r.semScore}</td>
-                        <td className="py-2.5 px-4 text-center font-bold">{r.semGrade || '—'}</td>
-                      </tr>
-                    )) : <tr><td colSpan="5" className="py-6 text-center text-slate-400">Bu sinifdə şagird yoxdur.</td></tr>}
+                  <tbody className="divide-y divide-slate-100">
+                    {entryStudents.map((st, idx) => {
+                      const item = scoresMap[st.id] || { score: '', is_absent: false };
+                      const g = !item.is_absent && item.score !== '' ? calculateGradeWithRules(item.score, rules) : null;
+                      return (
+                        <tr key={st.id} className="hover:bg-slate-50">
+                          <td className="p-3 text-slate-400">{idx + 1}</td>
+                          <td className="p-3 font-medium">{st.full_name}</td>
+                          <td className="p-3">
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              disabled={locked || item.is_absent}
+                              value={item.score}
+                              onChange={(e) => updateStudentScore(st.id, 'score', e.target.value)}
+                              className="w-24 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs disabled:bg-slate-100"
+                            />
+                          </td>
+                          <td className="p-3 font-bold text-[#3478DB]">{g ?? '—'}</td>
+                          <td className="p-3">
+                            <input
+                              type="checkbox"
+                              disabled={locked}
+                              checked={Boolean(item.is_absent)}
+                              onChange={(e) => updateStudentScore(st.id, 'is_absent', e.target.checked)}
+                              className="w-4 h-4 accent-[#3478DB]"
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {entryStudents.length === 0 && (
+                      <tr><td colSpan={5} className="p-6 text-center text-slate-400">Bu sinifdə şagird tapılmadı.</td></tr>
+                    )}
                   </tbody>
                 </table>
               </div>
             </div>
           )}
 
-          {/* KEYFİYYƏT VƏ KƏMİYYƏT FAİZİ */}
-          {activeView === 'quality' && (() => {
-            const valid = semRows.filter((r) => r.semGrade !== null);
-            const t = valid.length;
-            const c5 = valid.filter((r) => r.semGrade === 5).length;
-            const c4 = valid.filter((r) => r.semGrade === 4).length;
-            const c3 = valid.filter((r) => r.semGrade === 3).length;
-            const c2 = valid.filter((r) => r.semGrade === 2).length;
-            const qnt = t ? (((c3 + c4 + c5) / t) * 100).toFixed(1) : '0.0';
-            const ql = t ? (((c4 + c5) / t) * 100).toFixed(1) : '0.0';
-            return (
-              <div className="space-y-5">
-                <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h2 className="text-lg font-bold text-slate-900">Sinif Keyfiyyət və Kəmiyyət Faizi</h2>
-                      <p className="text-xs text-slate-500">Kəmiyyət: 3, 4, 5 alanlar • Keyfiyyət: 4 və 5 alanlar</p>
-                    </div>
-                    <div className="flex gap-2">
-                      <select value={semClass} onChange={(e) => setSemClass(e.target.value)} className="border rounded-xl px-3 py-1.5 text-xs bg-white">
-                        {dynamicClasses.map((c) => <option key={c} value={c}>{c} sinfi</option>)}
-                      </select>
-                      <select value={semSubject} onChange={(e) => setSemSubject(e.target.value)} className="border rounded-xl px-3 py-1.5 text-xs bg-white">
-                        {sortedSubjects.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
-                      </select>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                    <div className="p-4 rounded-xl bg-sky-50 text-sky-800">
-                      <p className="text-xs font-semibold">Kəmiyyət Faizi</p>
-                      <p className="text-2xl font-extrabold mt-1">{qnt}%</p>
-                    </div>
-                    <div className="p-4 rounded-xl bg-emerald-50 text-emerald-800">
-                      <p className="text-xs font-semibold">Keyfiyyət Faizi</p>
-                      <p className="text-2xl font-extrabold mt-1">{ql}%</p>
-                    </div>
-                    <div className="p-4 rounded-xl bg-indigo-50 text-indigo-800">
-                      <p className="text-xs font-semibold">4 və 5 Alanlar</p>
-                      <p className="text-2xl font-extrabold mt-1">{c4 + c5} / {t}</p>
-                    </div>
-                    <div className="p-4 rounded-xl bg-rose-50 text-rose-800">
-                      <p className="text-xs font-semibold">2 Alanlar</p>
-                      <p className="text-2xl font-extrabold mt-1">{c2}</p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
-
-          {/* RƏHBƏRLİYƏ YAZ */}
-          {activeView === 'support' && (
-            <div className="space-y-5 max-w-3xl">
-              <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
-                <h2 className="text-lg font-bold text-slate-900">Rəhbərliyə Bildiriş və Problem Yaz</h2>
-                <form onSubmit={sendSupportMessage} className="space-y-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Mövzu bölməsi</label>
-                    <select value={msgCategory} onChange={(e) => setMsgCategory(e.target.value)} className="w-full border rounded-xl px-3.5 py-2 text-sm bg-white">
-                      <option value="KSQ / BSQ kilidinin açılması">KSQ / BSQ kilidinin açılması</option>
-                      <option value="Şagird siyahısı / UTİS xətası">Şagird siyahısı / UTİS xətası</option>
-                      <option value="Fənn və ya sinif seçimi problemi">Fənn və ya sinif seçimi problemi</option>
-                      <option value="Texniki nasazlıq">Texniki nasazlıq</option>
-                      <option value="Təklif və ya digər müraciət">Təklif və ya digər müraciət</option>
-                    </select>
-                  </div>
-                  <input value={msgTitle} onChange={(e) => setMsgTitle(e.target.value)} placeholder="Qısa başlıq (istəyə bağlı)" className="w-full border rounded-xl px-3.5 py-2 text-sm" />
-                  <textarea required rows={3} value={msgBody} onChange={(e) => setMsgBody(e.target.value)} placeholder="Mövzu üzrə mesajınızı yazın..." className="w-full border rounded-xl px-3.5 py-2 text-sm" />
-                  <button type="submit" className="px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold">Rəhbərliyə Göndər</button>
-                </form>
-              </div>
-              <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-3">
-                <h3 className="font-bold text-sm text-slate-900">Göndərdiyim Müraciətlər</h3>
-                {myMessages.length ? myMessages.map((m) => (
-                  <div key={m.id} className="p-3.5 rounded-xl border border-slate-200 space-y-1.5">
-                    <div className="flex justify-between items-center">
-                      <span className="font-semibold text-sm">{m.title}</span>
-                      <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${m.status === 'resolved' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>
-                        {m.status === 'resolved' ? 'Həll edildi' : 'Baxılır'}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-600">{m.message}</p>
-                    {m.admin_reply && <div className="p-2 rounded-lg bg-indigo-50 text-indigo-800 text-xs"><strong>Cavab:</strong> {m.admin_reply}</div>}
-                  </div>
-                )) : <p className="text-xs text-slate-400">Hələ müraciət göndərməmisiniz.</p>}
-              </div>
-            </div>
-          )}
-
-          {/* ŞƏXSİ MƏLUMATLAR */}
-          {activeView === 'my-profile' && (
-            <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm max-w-xl space-y-4">
-              <h2 className="text-lg font-bold text-slate-900">Şəxsi Məlumatlar</h2>
-              <form onSubmit={savePersonalInfo} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Ad və Soyad</label>
-                  <input required value={editFullName} onChange={(e) => setEditFullName(e.target.value)} className="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-sm" />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Mobil nömrə</label>
-                  <input value={editPhone} onChange={(e) => setEditPhone(e.target.value)} className="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-sm" />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">E-poçt</label>
-                  <input disabled value={profile?.email || ''} className="w-full border border-slate-200 bg-slate-50 rounded-xl px-3.5 py-2 text-sm text-slate-500" />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Rol</label>
-                  <input disabled value={getRoleLabel(profile?.role)} className="w-full border border-slate-200 bg-slate-50 rounded-xl px-3.5 py-2 text-sm font-semibold text-indigo-700" />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Məktəb</label>
-                  <input
-                    disabled
-                    value={schools.find((s) => s.id === (editSchoolId || profile?.school_id))?.name || 'Quba şəhər Hikmət Hüseynov adına 4 nömrəli humanitar fənnlər təmayüllü məktəb-lisey'}
-                    className="w-full border border-slate-200 bg-slate-50 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-700"
-                  />
-                </div>
-                <button type="submit" className="px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold">Yadda Saxla</button>
-              </form>
-            </div>
-          )}
-
-          {/* SİNİFLƏRİM (AÇILAN MENYU + KLİKLƏNƏN SİNİF KARTLARI) */}
-          {activeView === 'my-classes' && (
-            <div className="space-y-6">
-              <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
-                <h2 className="text-lg font-bold text-slate-900">Sinifini Seç və Aktiv Et</h2>
-                <div className="flex flex-wrap gap-3 items-center">
-                  <select value={classToAdd} onChange={(e) => setClassToAdd(e.target.value)} className="border border-slate-300 rounded-xl px-4 py-2.5 text-sm bg-white min-w-[200px]">
-                    {dynamicClasses.map((c) => <option key={c} value={c}>{c} sinfi</option>)}
-                  </select>
-                  <button type="button" onClick={addTeacherClassItem} className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold flex items-center gap-1.5">
-                    <Plus className="w-4 h-4" /> Sinifi Aktiv Et
-                  </button>
-                </div>
-              </div>
-
-              <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">Siniflərim</h3>
-                  <p className="text-xs text-slate-500">Üzərinə kliklədikdə həmin sinfin şagird siyahısı və KSQ qiymət daxiletməsi açılır</p>
-                </div>
-                {editClasses.length ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {editClasses.map((cls) => {
-                      const stCount = visibleStudents.filter((s) => s.class_name === cls).length;
-                      const m = cls.match(/^(\d+)(.*)$/);
-                      return (
-                        <div key={cls} className="rounded-2xl border border-slate-200 hover:border-indigo-400 bg-slate-50/50 p-4 flex items-center justify-between transition">
+          {/* 4. MY KSQ RESULTS */}
+          {activeTab === 'my_ksq' && (
+            <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-[#F4F7FB] text-slate-600 font-semibold border-b border-slate-200">
+                  <tr>
+                    <th className="p-3.5">Növ / Başlıq</th>
+                    <th className="p-3.5">Sinif</th>
+                    <th className="p-3.5">Fənn</th>
+                    <th className="p-3.5">Tarix</th>
+                    <th className="p-3.5">Status</th>
+                    <th className="p-3.5">Əməliyyat</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {submissions.map((sub) => {
+                    const isLck = isSubmissionLocked(sub);
+                    return (
+                      <tr key={sub.id} className="hover:bg-slate-50">
+                        <td className="p-3.5 font-semibold">{sub.ksq_periods?.eval_type || 'KSQ'} • {sub.ksq_periods?.title}</td>
+                        <td className="p-3.5">{sub.class_name}</td>
+                        <td className="p-3.5">{sub.subject}</td>
+                        <td className="p-3.5">{sub.ksq_periods?.ksq_date || '—'}</td>
+                        <td className="p-3.5">
+                          {!sub.confirmed_at ? (
+                            <span className="px-2 py-0.5 rounded-full bg-blue-50 text-[#3478DB] font-semibold">Qaralama</span>
+                          ) : isLck ? (
+                            <span className="px-2 py-0.5 rounded-full bg-red-50 text-red-700 font-semibold">Kilidli</span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-[#159B75] font-semibold">Açıq</span>
+                          )}
+                        </td>
+                        <td className="p-3.5">
                           <button
-                            type="button"
-                            onClick={() => { setEntryClass(cls); setActiveView('ksq-entry'); }}
-                            className="text-left flex-1"
+                            onClick={() => {
+                              setEntrySubject(sub.subject);
+                              setEntryClass(sub.class_name);
+                              setEntryPeriodId(sub.ksq_period_id);
+                              setActiveTab(sub.ksq_periods?.eval_type === 'BSQ' ? 'bsq_entry' : 'ksq_entry');
+                            }}
+                            className="text-[#3478DB] font-semibold hover:underline"
                           >
-                            <div className="flex items-center gap-2">
-                              <span className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-bold text-sm">{m ? m[1] : cls}</span>
-                              {m && m[2] && <span className="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800 font-bold text-xs">{m[2]}</span>}
-                              <span className="font-bold text-slate-900">{cls} sinfi</span>
-                            </div>
-                            <p className="text-xs text-slate-500 mt-1.5">{stCount} şagird • KSQ daxil et →</p>
+                            Bax / Redaktə et
                           </button>
-                          <button type="button" onClick={() => removeTeacherClassItem(cls)} className="text-xs text-rose-600 hover:underline ml-2">Çıxar</button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <p className="text-sm text-slate-400">Hələ sinif seçməmisiniz. Yuxarıdakı menyudan sinif seçib aktiv edin.</p>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {submissions.length === 0 && (
+                    <tr><td colSpan={6} className="p-6 text-center text-slate-400">Hələ qiymətləndirmə daxil edilməyib.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* 6 & 7. SEMESTER & ANNUAL RESULTS */}
+          {(activeTab === 'semester' || activeTab === 'annual') && (
+            <div className="space-y-4">
+              <div className="bg-white p-4 rounded-2xl border border-slate-200 flex flex-wrap items-center gap-3">
+                <select value={semSubject} onChange={(e) => setSemSubject(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                  {(mySubjects.length ? mySubjects : subjects.map((s) => s.name)).map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
+                <select value={semClass} onChange={(e) => setSemClass(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                  {(myClassNames.length ? myClassNames : availableClasses).map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+                {activeTab === 'semester' && (
+                  <select value={semNumber} onChange={(e) => setSemNumber(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                    <option value="1">I Yarımil</option>
+                    <option value="2">II Yarımil</option>
+                  </select>
                 )}
+                <button onClick={() => exportSemesterExcel(activeTab === 'annual')} className="ml-auto inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#159B75] text-white text-xs font-semibold">
+                  <Download className="w-3.5 h-3.5" /> Excel İxrac
+                </button>
+                <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#172B4D] text-white text-xs font-semibold">
+                  <Printer className="w-3.5 h-3.5" /> Çap
+                </button>
               </div>
-            </div>
-          )}
 
-          {/* MÜƏLLİMİN FƏNNİ */}
-          {activeView === 'my-subject' && (
-            <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm max-w-md space-y-4">
-              <h2 className="text-lg font-bold text-slate-900">Müəllimin Fənni</h2>
-              <select value={editSubject} onChange={(e) => setEditSubject(e.target.value)} className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm bg-white">
-                {sortedSubjects.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
-              </select>
-              <button onClick={saveMySubject} className="px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold">Fənni Yadda Saxla</button>
-            </div>
-          )}
-
-          {/* TƏSDİQ EDİLMİŞ KSQ-LƏR */}
-          {activeView === 'confirmed-ksqs' && (
-            <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
-              <div>
-                <h2 className="text-lg font-bold text-slate-900">Təsdiq Edilmiş KSQ və BSQ-lər</h2>
-                <p className="text-xs text-slate-500">Təsdiq etdiyiniz qiymətləndirmələrin 24 saatlıq statusu və keçid</p>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr className="bg-slate-50 border-b text-xs text-slate-600 uppercase">
-                      <th className="py-3 px-4">Sinif</th>
-                      <th className="py-3 px-4">Fənn</th>
-                      <th className="py-3 px-4">Qiymətləndirmə</th>
-                      <th className="py-3 px-4">Status</th>
-                      <th className="py-3 px-4 text-right">Əməliyyat</th>
-                    </tr>
+              <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-[#F4F7FB] text-slate-600 font-semibold border-b border-slate-200">
+                    {activeTab === 'semester' ? (
+                      <tr>
+                        <th className="p-3">Şagird</th>
+                        <th className="p-3">KSQ Orta</th>
+                        <th className="p-3">BSQ</th>
+                        <th className="p-3">Yarımillik Bal</th>
+                        <th className="p-3">Qiymət</th>
+                        <th className="p-3">Hesablama Qaydası</th>
+                      </tr>
+                    ) : (
+                      <tr>
+                        <th className="p-3">Şagird</th>
+                        <th className="p-3">I Yarımil</th>
+                        <th className="p-3">II Yarımil</th>
+                        <th className="p-3">İllik Bal</th>
+                        <th className="p-3">İllik Qiymət</th>
+                      </tr>
+                    )}
                   </thead>
-                  <tbody className="divide-y">
-                    {submissions.filter((s) => s.teacher_id === profile?.id && s.confirmed_at).map((s) => {
-                      const untilMs = s.unlocked_until ? new Date(s.unlocked_until).getTime() : 0;
-                      const locked = nowMs > untilMs;
+                  <tbody className="divide-y divide-slate-100">
+                    {semStudents.map((st) => {
+                      if (activeTab === 'semester') {
+                        const res = getStudentSemesterData(st.id, semNumber);
+                        return (
+                          <tr key={st.id} className="hover:bg-slate-50">
+                            <td className="p-3 font-medium">{st.full_name}</td>
+                            <td className="p-3">{res.ksqAvg ?? '—'}</td>
+                            <td className="p-3">{res.bsqVal ?? '—'}</td>
+                            <td className="p-3 font-bold text-[#3478DB]">{res.semScore ?? '—'}</td>
+                            <td className="p-3 font-bold">{res.semGrade ?? '—'}</td>
+                            <td className="p-3 text-slate-500">{res.formulaText}</td>
+                          </tr>
+                        );
+                      }
+                      const s1 = getStudentSemesterData(st.id, 1);
+                      const s2 = getStudentSemesterData(st.id, 2);
+                      const annScore = s1.semScore !== null && s2.semScore !== null
+                        ? Math.round((s1.semScore + s2.semScore) / 2)
+                        : (s1.semScore ?? s2.semScore);
+                      const annGrade = annScore !== null ? calculateGradeWithRules(annScore, rules) : null;
                       return (
-                        <tr key={s.id}>
-                          <td className="py-3 px-4 font-bold">{s.class_name}</td>
-                          <td className="py-3 px-4">{s.subject}</td>
-                          <td className="py-3 px-4">[{s.ksq_periods?.eval_type || 'KSQ'}] {s.ksq_periods?.title}</td>
-                          <td className="py-3 px-4">
-                            {locked
-                              ? <span className="px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 text-xs font-semibold">Kilidli</span>
-                              : <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 text-xs font-semibold">Açıq ({formatDuration(untilMs - nowMs)})</span>}
-                          </td>
-                          <td className="py-3 px-4 text-right">
-                            <button
-                              onClick={() => {
-                                setEntrySubject(s.subject);
-                                setEntryClass(s.class_name);
-                                setEntryKsq(s.ksq_period_id);
-                                setActiveView('ksq-entry');
-                              }}
-                              className="px-3 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100"
-                            >
-                              Bax
-                            </button>
-                          </td>
+                        <tr key={st.id} className="hover:bg-slate-50">
+                          <td className="p-3 font-medium">{st.full_name}</td>
+                          <td className="p-3">{s1.semScore ?? '—'} ({s1.semGrade ?? '—'})</td>
+                          <td className="p-3">{s2.semScore ?? '—'} ({s2.semGrade ?? '—'})</td>
+                          <td className="p-3 font-bold text-[#3478DB]">{annScore ?? '—'}</td>
+                          <td className="p-3 font-bold">{annGrade ?? '—'}</td>
                         </tr>
                       );
                     })}
@@ -962,180 +1087,140 @@ export default function MainDashboard() {
             </div>
           )}
 
-          {/* KSQ / BSQ DAXİL ET */}
-          {activeView === 'ksq-entry' && (
+          {/* 8. ANALYSIS & STUDENT DEVELOPMENT MAP */}
+          {activeTab === 'analysis' && (
             <div className="space-y-4">
-              <div className="no-print bg-white rounded-2xl border border-slate-200 p-5 shadow-sm grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Fənn</label>
-                  <select value={entrySubject} onChange={(e) => setEntrySubject(e.target.value)} className="w-full text-sm border border-slate-300 rounded-xl px-3 py-2 bg-white">
-                    {sortedSubjects.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Sinif</label>
-                  <select value={entryClass} onChange={(e) => setEntryClass(e.target.value)} className="w-full text-sm border border-slate-300 rounded-xl px-3 py-2 bg-white">
-                    {(myClasses.length && !isAdmin ? myClasses.map((c) => c.class_name) : dynamicClasses).map((c) => (
-                      <option key={c} value={c}>{c} sinfi</option>
+              <div className="bg-white p-4 rounded-2xl border border-slate-200 flex flex-wrap items-center gap-3">
+                <label className="text-xs font-semibold">Şagirdin fərdi dinamikası (öz fənnim üzrə):</label>
+                <select value={activeStudentId} onChange={(e) => setSelectedStudentId(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-200 text-xs min-w-[240px]">
+                  {analysisStudents.map((s) => <option key={s.id} value={s.id}>{s.class_name} — {s.full_name}</option>)}
+                </select>
+              </div>
+
+              {studentMap && (
+                <div className="grid md:grid-cols-2 gap-4">
+                  <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-2">
+                    <h3 className="text-sm font-bold">Güclü və Zəif İstiqamətlər</h3>
+                    <div className="text-xs text-emerald-700"><strong>Güclü:</strong> {studentMap.strongSubjects.join(', ') || 'Hələ kifayət qədər məlumat yoxdur'}</div>
+                    <div className="text-xs text-red-700"><strong>Risk / Zəif:</strong> {studentMap.weakSubjects.join(', ') || 'Yoxdur'}</div>
+                  </div>
+                  <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-2">
+                    <h3 className="text-sm font-bold">Qiymət Dinamikası</h3>
+                    {studentMap.timeline.slice(-6).map((t, i) => (
+                      <div key={i} className="flex justify-between text-xs border-b border-slate-100 pb-1">
+                        <span>{t.date} • {t.title}</span>
+                        <span className="font-bold text-[#3478DB]">{t.score}</span>
+                      </div>
                     ))}
-                  </select>
-                </div>
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block text-xs font-semibold text-slate-500 uppercase">KSQ / BSQ Tarixi</label>
-                    <button type="button" onClick={() => setShowTeacherKsqForm(!showTeacherKsqForm)} className="text-[11px] font-bold text-indigo-600 hover:underline">
-                      + Yeni Tarix
-                    </button>
+                    {studentMap.timeline.length === 0 && <p className="text-xs text-slate-400">Hələ nəticə yoxdur.</p>}
                   </div>
-                  <select value={entryKsq} onChange={(e) => setEntryKsq(e.target.value)} className="w-full text-sm border border-slate-300 rounded-xl px-3 py-2 bg-white">
-                    {ksqPeriods.map((k) => <option key={k.id} value={k.id}>[{k.eval_type || 'KSQ'}] {k.title} ({k.ksq_date})</option>)}
-                  </select>
                 </div>
+              )}
+            </div>
+          )}
+
+          {/* 9. DEVELOPMENT TASKS, OBSERVATIONS & PRACTICES */}
+          {activeTab === 'tasks' && (
+            <div className="grid lg:grid-cols-2 gap-6">
+              <div className="space-y-3">
+                <h2 className="text-sm font-bold">İnkişaf Tapşırıqlarım</h2>
+                {myTasks.map((pl) => (
+                  <div key={pl.id} className="bg-white p-4 rounded-2xl border border-slate-200 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-sm">{pl.title}</span>
+                      {pl.status !== 'completed' ? (
+                        <button onClick={() => handlePlanStatus(pl.id, 'completed')} className="px-2.5 py-1 rounded-lg bg-[#159B75] text-white text-[11px] font-semibold">Tamamlandı</button>
+                      ) : (
+                        <span className="text-[11px] text-[#159B75] font-bold">Tamamlanıb</span>
+                      )}
+                    </div>
+                    <div className="text-xs text-slate-500">{pl.class_name || 'Ümumi'} • {pl.subject || 'Fənn'} • Son tarix: {pl.deadline || '—'}</div>
+                    {pl.actions_text && <p className="text-xs text-slate-700">{pl.actions_text}</p>}
+                  </div>
+                ))}
+
+                <h2 className="text-sm font-bold pt-4">Mənə Aid Dərs Müşahidələri</h2>
+                {observations.map((o) => (
+                  <div key={o.id} className="bg-white p-4 rounded-2xl border border-slate-200 space-y-1">
+                    <div className="flex justify-between text-xs font-bold">
+                      <span>{o.class_name} • {o.subject}</span>
+                      <span className="text-[#3478DB]">{o.rating}/5 • {o.observed_date}</span>
+                    </div>
+                    {o.recommendations && <p className="text-xs text-slate-700"><strong>Tövsiyə:</strong> {o.recommendations}</p>}
+                  </div>
+                ))}
               </div>
 
-              {showTeacherKsqForm && (
-                <form onSubmit={addTeacherKsqDate} className="no-print bg-indigo-50/70 border border-indigo-200 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-5 gap-2.5 items-end">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Növ</label>
-                    <input disabled value="KSQ (BSQ rəhbərlik tərəfindən açılır)" className="w-full border rounded-xl px-2.5 py-2 text-xs bg-slate-100 text-slate-600" />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Yarımil</label>
-                    <select value={tKsqSem} onChange={(e) => setTKsqSem(e.target.value)} className="w-full border rounded-xl px-2.5 py-2 text-xs bg-white">
-                      <option value="1">1-ci yarımil</option>
-                      <option value="2">2-ci yarımil</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Ad (məs: KSQ-2)</label>
-                    <input required value={tKsqTitle} onChange={(e) => setTKsqTitle(e.target.value)} placeholder="KSQ-1" className="w-full border rounded-xl px-2.5 py-2 text-xs bg-white" />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Tarix</label>
-                    <input required type="date" value={tKsqDate} onChange={(e) => setTKsqDate(e.target.value)} className="w-full border rounded-xl px-2.5 py-2 text-xs bg-white" />
-                  </div>
-                  <button type="submit" className="px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold">Tarixi Əlavə Et</button>
-                </form>
-              )}
+              <form onSubmit={submitPractice} className="bg-white p-5 rounded-2xl border border-slate-200 space-y-3 h-fit">
+                <h2 className="text-sm font-bold flex items-center gap-2"><Award className="w-4 h-4 text-[#159B75]" /> Uğurlu Təcrübə Paylaş</h2>
+                <input type="text" placeholder="Təcrübənin başlığı" value={practiceForm.title} onChange={(e) => setPracticeForm({ ...practiceForm, title: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                <div className="grid grid-cols-2 gap-2">
+                  <input type="text" placeholder="Fənn" value={practiceForm.subject} onChange={(e) => setPracticeForm({ ...practiceForm, subject: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                  <input type="text" placeholder="Sinif" value={practiceForm.class_name} onChange={(e) => setPracticeForm({ ...practiceForm, class_name: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                </div>
+                <textarea rows={3} placeholder="Təsvir" value={practiceForm.description} onChange={(e) => setPracticeForm({ ...practiceForm, description: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                <input type="text" placeholder="Nəticəyə təsiri" value={practiceForm.impact_summary} onChange={(e) => setPracticeForm({ ...practiceForm, impact_summary: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                <button type="submit" className="w-full py-2.5 rounded-xl bg-[#159B75] text-white text-xs font-semibold">Direktor Təsdiqinə Göndər</button>
+              </form>
+            </div>
+          )}
 
-              {entryClass && (
-                <div className={`no-print p-3.5 rounded-xl border text-sm flex items-center gap-2 ${isLocked ? 'bg-rose-50 border-rose-200 text-rose-800' : isConfirmed ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-indigo-50 border-indigo-200 text-indigo-800'}`}>
-                  {isLocked ? <Lock className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
-                  {isLocked
-                    ? '24 saatlıq düzəliş müddəti bitib və cədvəl kilidlənib.'
-                    : isConfirmed
-                    ? `Təsdiqlənib! Düzəliş üçün qalan vaxt: ${formatDuration(unlockedUntilMs - nowMs)}`
-                    : 'Balları daxil edib təsdiq etdikdən sonra 24 saat düzəliş imkanı veriləcək.'}
-                </div>
-              )}
+          {/* 10. NOTIFICATIONS & SUPPORT MESSAGES */}
+          {activeTab === 'notifications' && (
+            <div className="grid lg:grid-cols-3 gap-6">
+              <form onSubmit={sendSupportMsg} className="bg-white p-5 rounded-2xl border border-slate-200 space-y-3 h-fit">
+                <h2 className="text-sm font-bold">Rəhbərliyə Müraciət / Kilid Açma Sorğusu</h2>
+                <select value={msgCategory} onChange={(e) => setMsgCategory(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                  <option>KSQ / BSQ kilidinin açılması</option>
+                  <option>Sinif və ya şagird siyahısı düzəlişi</option>
+                  <option>Texniki dəstək</option>
+                </select>
+                <input type="text" placeholder="Başlıq" value={msgTitle} onChange={(e) => setMsgTitle(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                <textarea rows={3} placeholder="Ətraflı məlumat" value={msgBody} onChange={(e) => setMsgBody(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                <button type="submit" className="w-full py-2.5 rounded-xl bg-[#3478DB] text-white text-xs font-semibold">Göndər</button>
+              </form>
 
-              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="font-bold text-slate-900">{entrySubject} — {entryClass} sinfi ({entryStudents.length} şagird)</h3>
+              <div className="lg:col-span-2 space-y-3">
+                <h2 className="text-sm font-bold">Bildirişlər</h2>
+                {notifications.map((n) => (
+                  <div key={n.id} className="bg-white p-4 rounded-2xl border border-slate-200">
+                    <div className="flex justify-between font-bold text-xs"><span>{n.title}</span><span className="text-slate-400">{new Date(n.created_at).toLocaleDateString('az-AZ')}</span></div>
+                    <p className="text-xs text-slate-600 mt-1">{n.body}</p>
                   </div>
-                  <div className="no-print flex items-center gap-2">
-                    <button onClick={() => window.print()} className="px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold flex items-center gap-1.5 hover:bg-slate-50">
-                      <Printer className="w-4 h-4" /> Çap / PDF
-                    </button>
-                    <button onClick={() => saveScoresToDb(false)} disabled={isLocked || !entryClass} className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold disabled:opacity-50">
-                      Yadda Saxla (Qaralama)
-                    </button>
-                    <button onClick={() => saveScoresToDb(true)} disabled={isLocked || !entryClass} className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold disabled:opacity-50 flex items-center gap-1.5">
-                      <CheckCircle2 className="w-4 h-4" /> {isConfirmed ? 'Düzəlişi Saxla' : 'Təsdiq Et (24 saat)'}
-                    </button>
+                ))}
+                <h2 className="text-sm font-bold pt-2">Göndərdiyim Müraciətlər</h2>
+                {myMessages.map((m) => (
+                  <div key={m.id} className="bg-white p-4 rounded-2xl border border-slate-200">
+                    <div className="flex justify-between text-xs font-bold"><span>{m.title}</span><span className="text-[#159B75]">{m.status || 'Baxılır'}</span></div>
+                    <p className="text-xs text-slate-600 mt-1">{m.message}</p>
+                    {m.admin_reply && <p className="text-xs text-[#3478DB] mt-1 font-medium">Cavab: {m.admin_reply}</p>}
                   </div>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead>
-                      <tr className="bg-slate-50 border-b text-xs text-slate-600 uppercase">
-                        <th className="py-3 px-4">№</th>
-                        <th className="py-3 px-4">UTİS Kodu</th>
-                        <th className="py-3 px-4">Şagird</th>
-                        <th className="py-3 px-4">Qaib</th>
-                        <th className="py-3 px-4">Bal (0–100)</th>
-                        <th className="py-3 px-4 text-center">Qiymət</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y">
-                      {entryStudents.map((st, idx) => {
-                        const row = scoresMap[st.id] || { score: '', is_absent: false };
-                        const grade = row.is_absent ? null : calculateGrade(row.score);
-                        return (
-                          <tr key={st.id}>
-                            <td className="py-2.5 px-4 text-slate-500">{idx + 1}</td>
-                            <td className="py-2.5 px-4 font-mono text-xs">{st.utis_code}</td>
-                            <td className="py-2.5 px-4 font-medium">{st.full_name}</td>
-                            <td className="py-2.5 px-4">
-                              <input
-                                type="checkbox"
-                                disabled={isLocked}
-                                checked={row.is_absent}
-                                onChange={(e) => setScoresMap({
-                                  ...scoresMap,
-                                  [st.id]: { score: e.target.checked ? '' : row.score, is_absent: e.target.checked }
-                                })}
-                              />
-                            </td>
-                            <td className="py-2.5 px-4">
-                              <input
-                                type="number"
-                                min="0"
-                                max="100"
-                                disabled={isLocked || row.is_absent}
-                                value={row.is_absent ? '' : row.score}
-                                placeholder={row.is_absent ? 'Qaib' : '0–100'}
-                                onChange={(e) => setScoresMap({
-                                  ...scoresMap,
-                                  [st.id]: { score: e.target.value, is_absent: false }
-                                })}
-                                className="w-24 border border-slate-300 rounded-lg px-2.5 py-1.5 font-semibold disabled:bg-slate-100"
-                              />
-                            </td>
-                            <td className="py-2.5 px-4 text-center font-bold">
-                              {row.is_absent
-                                ? <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-500 text-xs">Qaib</span>
-                                : grade ? <span className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700">{grade}</span> : '—'}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                ))}
               </div>
             </div>
           )}
 
-          {/* XİDMƏTLƏR (YALNIZ RƏHBƏRLİYİN YERLƏŞDİRDİYİ XİDMƏTLƏR) */}
-          {activeView === 'services' && (
-            <div className="space-y-5">
+          {/* 11. PROFILE */}
+          {activeTab === 'profile' && (
+            <form onSubmit={saveProfile} className="bg-white p-6 rounded-2xl border border-slate-200 max-w-lg space-y-4">
+              <h2 className="text-base font-bold">Şəxsi Profil Məlumatları</h2>
               <div>
-                <h2 className="text-lg font-bold text-slate-900">Xidmətlər və Əlavə Alətlər</h2>
-                <p className="text-xs text-slate-500">Rəhbərlik tərəfindən yerləşdirilmiş elektron xidmətlər</p>
+                <label className="block text-xs font-semibold mb-1">Ad, Soyad</label>
+                <input type="text" value={editFullName} onChange={(e) => setEditFullName(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {servicesList.length ? servicesList.map((sv) => (
-                  <div key={sv.id} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between gap-3">
-                    <div>
-                      <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700">{sv.category}</span>
-                      <h3 className="font-bold text-slate-900 mt-2">{sv.title}</h3>
-                      <p className="text-xs text-slate-500 mt-1">{sv.description}</p>
-                    </div>
-                    <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                      {sv.url ? (
-                        <a href={sv.url} target="_blank" rel="noreferrer" className="text-xs font-semibold text-indigo-600 hover:underline flex items-center gap-1">
-                          Keçid et <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
-                      ) : <span className="text-xs text-slate-400">Daxili xidmət</span>}
-                    </div>
-                  </div>
-                )) : <p className="text-sm text-slate-400">Hələ xidmət əlavə edilməyib.</p>}
+              <div>
+                <label className="block text-xs font-semibold mb-1">Telefon</label>
+                <input type="text" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
               </div>
-            </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Əsas Fənn</label>
+                <select value={editSubject} onChange={(e) => setEditSubject(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                  {subjects.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
+                </select>
+              </div>
+              <button type="submit" className="px-5 py-2.5 rounded-xl bg-[#3478DB] text-white text-xs font-semibold">Yadda Saxla</button>
+            </form>
           )}
-
         </main>
       </div>
     </div>
