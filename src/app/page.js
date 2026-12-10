@@ -52,7 +52,7 @@ export default function AuthPage() {
   const [regStep, setRegStep] = useState(1); // 1 | 2
 
   const [fullName, setFullName] = useState('');
-  const [phone, setPhone] = useState('');
+  const [phone, setPhone] = useState('+994 ');
   const [role, setRole] = useState('teacher');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -128,8 +128,9 @@ export default function AuthPage() {
   function handleNextStep(e) {
     e.preventDefault();
     setError('');
-    if (!fullName.trim() || !phone.trim()) {
-      setError('Zəhmət olmasa ad, soyad və mobil nömrəni daxil edin.');
+    const phoneDigits = phone.replace(/^\+994/, '').replace(/\D/g, '');
+    if (!fullName.trim() || phoneDigits.length < 7) {
+      setError('Zəhmət olmasa ad, soyad və mobil nömrəni tam daxil edin (+994 XX XXX XX XX).');
       return;
     }
     setRegStep(2);
@@ -501,7 +502,13 @@ export default function AuthPage() {
                           type="tel"
                           required
                           value={phone}
-                          onChange={(e) => setPhone(e.target.value)}
+                          onChange={(e) => {
+                            let v = e.target.value;
+                            if (!v.startsWith('+994')) {
+                              v = '+994 ' + v.replace(/^\+?994\s*/, '');
+                            }
+                            setPhone(v);
+                          }}
                           placeholder="+994 50 123 45 67"
                           className="w-full text-sm border border-slate-200 bg-[#F4F7FB]/60 rounded-xl pl-9 pr-3 py-2 text-[#172B4D] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#3478DB]"
                         />
