@@ -30,6 +30,23 @@ const MENU_ITEMS = [
   { id: 'notifications', label: 'Bildirişlər', icon: Bell },
 ];
 
+
+const RUBRIK_CRITERIA = [
+  { id: 1, title: 'Dərsin planlaşdırılması', hint: 'Təlim nəticəsi, meyarlar, fəaliyyət ardıcıllığı və planla real gedişin uyğunluğu' },
+  { id: 2, title: 'Fəaliyyətlərin təlim nəticəsinə uyğunluğu', hint: 'Hər tapşırığın şagirdi təlim nəticəsinə yaxınlaşdırması' },
+  { id: 3, title: 'Öyrənmə vəziyyətinin izlənilməsi', hint: 'Çətinliyin vaxtında görülməsi, dəstək və nəticənin yenidən yoxlanılması' },
+  { id: 4, title: 'Əks-əlaqənin keyfiyyəti', hint: 'Şagirdə konkret düzəliş addımının göstərilməsi' },
+  { id: 5, title: 'Təlim nəticəsi və qiymətləndirmə meyarlarının təqdim edilməsi', hint: 'Nəticə və meyarların nümunə üzərində izahı və xatırladılması' },
+  { id: 6, title: 'Diferensial yanaşma', hint: 'Fərqli ehtiyacı olan şagirdlər üçün tapşırıq və dəstəyin uyğunlaşdırılması' },
+  { id: 7, title: 'Sual-cavab və müzakirənin təşkili', hint: 'Düşünmə vaxtı, əsaslandırma sualları və müzakirəyə cəlb' },
+  { id: 8, title: 'Qiymətləndirmə meyarları', hint: 'Elan edilmiş meyarların şagird işini yoxlamaq üçün ardıcıl tətbiqi' },
+  { id: 9, title: 'Sinifdə nizam-intizamın idarə olunması', hint: 'Qaydalar, fəaliyyətlərarası keçidlər və pozuntuya reaksiya' },
+  { id: 10, title: 'Qarşılıqlı münasibətlər və ünsiyyət', hint: 'Səhv cavaba münasibət və şagirdlərin fikir bildirmə imkanı' },
+  { id: 11, title: 'Resurslardan səmərəli istifadə', hint: 'Resursun mövzuya köməyi və şagirdlərin ondan istifadə etməsi' },
+];
+
+const emptyRubricItems = () => RUBRIK_CRITERIA.map((c) => ({ id: c.id, title: c.title, level: 3, note: '', direction: '' }));
+
 export default function DeputyPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
@@ -60,13 +77,18 @@ export default function DeputyPage() {
     class_name: '',
     subject: '',
     lesson_topic: '',
+    learning_outcome: '',
+    presented_criteria: '',
     observed_date: new Date().toISOString().split('T')[0],
     rating: 4,
     strengths: '',
     areas_to_improve: '',
     recommendations: '',
+    discussion_note: '',
     follow_up_date: '',
+    rubric_items: emptyRubricItems(),
   });
+  const [selectedObs, setSelectedObs] = useState(null);
   const [planForm, setPlanForm] = useState({
     title: '',
     class_name: '',
@@ -227,6 +249,9 @@ export default function DeputyPage() {
       showToast('Müəllim, sinif və fənni seçin', 'error');
       return;
     }
+    const avgLvl = obsForm.rubric_items?.length
+      ? Math.round(obsForm.rubric_items.reduce((a, b) => a + Number(b.level || 3), 0) / obsForm.rubric_items.length)
+      : Number(obsForm.rating) || 4;
     const { error } = await supabase.from('lesson_observations').insert({
       school_id: profile.school_id,
       observer_id: profile.id,
@@ -235,20 +260,79 @@ export default function DeputyPage() {
       subject: obsForm.subject,
       lesson_topic: obsForm.lesson_topic,
       observed_date: obsForm.observed_date,
-      rating: Number(obsForm.rating) || 4,
+      rating: Math.min(5, Math.max(1, avgLvl)),
+      criteria_scores: {
+        form_type: 'RUBRİK – MÜŞAHİDƏ FORMASI',
+        learning_outcome: obsForm.learning_outcome,
+        presented_criteria: obsForm.presented_criteria,
+        discussion_note: obsForm.discussion_note,
+        criteria: obsForm.rubric_items,
+      },
       strengths: obsForm.strengths,
       areas_to_improve: obsForm.areas_to_improve,
       recommendations: obsForm.recommendations,
       follow_up_date: obsForm.follow_up_date || null,
     });
     if (error) { showToast(error.message, 'error'); return; }
-    showToast('Dərs müşahidəsi qeydə alındı');
+    showToast('RUBRİK – MÜŞAHİDƏ FORMASI qeydə alındı');
     setObsForm({
       teacher_id: '', class_name: '', subject: '', lesson_topic: '',
+      learning_outcome: '', presented_criteria: '',
       observed_date: new Date().toISOString().split('T')[0],
-      rating: 4, strengths: '', areas_to_improve: '', recommendations: '', follow_up_date: '',
+      rating: 4, strengths: '', areas_to_improve: '', recommendations: '',
+      discussion_note: '', follow_up_date: '', rubric_items: emptyRubricItems(),
     });
     fetchAll();
+  }
+
+  function exportObservationWord(obs) {
+    const cs = obs.criteria_scores || {};
+    const critList = Array.isArray(cs.criteria) ? cs.criteria : [];
+    const rowsHtml = critList.map((c) => `
+      <tr>
+        <td style="border:1px solid #94a3b8;padding:6px;">${c.id}. ${c.title}</td>
+        <td style="border:1px solid #94a3b8;padding:6px;text-align:center;font-weight:bold;">${c.level}</td>
+        <td style="border:1px solid #94a3b8;padding:6px;">${c.note || '—'}</td>
+        <td style="border:1px solid #94a3b8;padding:6px;">${c.direction || '—'}</td>
+      </tr>
+    `).join('');
+
+    const html = `
+      <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word'>
+      <head><meta charset='utf-8'><title>RUBRİK – MÜŞAHİDƏ FORMASI</title></head>
+      <body style="font-family:Arial,sans-serif;font-size:12px;">
+        <h2 style="text-align:center;">Dərs müşahidəsi və inkişaf istiqamətləri üzrə<br/>RUBRİK – MÜŞAHİDƏ FORMASI</h2>
+        <p><strong>Məktəb:</strong> ${school?.name || 'Quba 4 №-li məktəb-lisey'} | <strong>Tarix:</strong> ${obs.observed_date}</p>
+        <p><strong>Müəllim:</strong> ${obs.teacher?.full_name || '—'} | <strong>Sinif:</strong> ${obs.class_name} | <strong>Fənn:</strong> ${obs.subject}</p>
+        <p><strong>Müşahidəçi:</strong> ${obs.observer?.full_name || profile?.full_name || '—'}</p>
+        <p><strong>Dərsin mövzusu:</strong> ${obs.lesson_topic || '—'}</p>
+        ${cs.learning_outcome ? `<p><strong>Təlim nəticəsi:</strong> ${cs.learning_outcome}</p>` : ''}
+        ${cs.presented_criteria ? `<p><strong>Şagirdlərə təqdim edilən meyarlar:</strong> ${cs.presented_criteria}</p>` : ''}
+        <table style="width:100%;border-collapse:collapse;margin-top:10px;">
+          <thead>
+            <tr style="background:#EAF2FF;">
+              <th style="border:1px solid #94a3b8;padding:6px;">Meyar</th>
+              <th style="border:1px solid #94a3b8;padding:6px;">Seçim (1–4)</th>
+              <th style="border:1px solid #94a3b8;padding:6px;">Müşahidə qeydi / Konkret nümunə</th>
+              <th style="border:1px solid #94a3b8;padding:6px;">Güclü tərəf / İnkişaf istiqaməti</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+        <p style="margin-top:12px;"><strong>Ümumi güclü tərəflər:</strong> ${obs.strengths || '—'}</p>
+        <p><strong>İnkişaf etdirilməsi tövsiyə olunan istiqamətlər:</strong> ${obs.areas_to_improve || '—'}</p>
+        <p><strong>Növbəti müşahidə üçün əsas diqqət nöqtəsi:</strong> ${obs.recommendations || '—'}</p>
+        ${cs.discussion_note ? `<p><strong>Müəllimlə müzakirə qeydi:</strong> ${cs.discussion_note}</p>` : ''}
+        <p style="margin-top:24px;">Müəllimin imzası: ____________________ &nbsp;&nbsp;&nbsp; Tarix: ____________</p>
+      </body></html>
+    `;
+    const blob = new Blob(['\ufeff', html], { type: 'application/msword' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Ders_Musahidesi_${obs.class_name}_${obs.observed_date}.doc`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   async function handleSavePlan(e) {
@@ -646,47 +730,188 @@ export default function DeputyPage() {
             </div>
           )}
 
-          {/* 6. LESSON OBSERVATIONS */}
+          {/* 6. LESSON OBSERVATIONS (DƏRSİM AI / ARTİ 11-MEYARLI RUBRİK – MÜŞAHİDƏ FORMASI) */}
           {activeTab === 'observations' && (
-            <div className="grid lg:grid-cols-3 gap-6">
-              <form onSubmit={handleSaveObservation} className="bg-white p-5 rounded-2xl border border-slate-200 space-y-3 h-fit">
-                <h2 className="text-sm font-bold text-[#172B4D] flex items-center gap-2"><Plus className="w-4 h-4 text-[#3478DB]" /> Yeni Dərs Müşahidəsi</h2>
-                <select value={obsForm.teacher_id} onChange={(e) => setObsForm({ ...obsForm, teacher_id: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
-                  <option value="">Müəllim seçin...</option>
-                  {teachers.map((t) => <option key={t.id} value={t.id}>{t.full_name}</option>)}
-                </select>
-                <div className="grid grid-cols-2 gap-2">
-                  <select value={obsForm.class_name} onChange={(e) => setObsForm({ ...obsForm, class_name: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
-                    <option value="">Sinif...</option>
-                    {scopedClasses.map((c) => <option key={c} value={c}>{c}</option>)}
-                  </select>
-                  <input type="text" placeholder="Fənn" value={obsForm.subject} onChange={(e) => setObsForm({ ...obsForm, subject: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+            <div className="space-y-6">
+              <form onSubmit={handleSaveObservation} className="bg-white p-6 rounded-2xl border border-slate-200 space-y-5 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+                  <div>
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#3478DB]">Dərs müşahidəsi və inkişaf istiqamətləri üzrə</span>
+                    <h2 className="text-lg font-extrabold text-[#172B4D]">RUBRİK – MÜŞAHİDƏ FORMASI (11 Meyar)</h2>
+                  </div>
+                  <span className="px-3 py-1 rounded-full bg-[#EAF2FF] text-[#3478DB] text-xs font-bold">Meyar əsaslı müşahidə</span>
                 </div>
-                <input type="text" placeholder="Dərsin mövzusu" value={obsForm.lesson_topic} onChange={(e) => setObsForm({ ...obsForm, lesson_topic: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-                <div className="grid grid-cols-2 gap-2">
-                  <input type="date" value={obsForm.observed_date} onChange={(e) => setObsForm({ ...obsForm, observed_date: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-                  <select value={obsForm.rating} onChange={(e) => setObsForm({ ...obsForm, rating: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
-                    {[5, 4, 3, 2, 1].map((r) => <option key={r} value={r}>Qiymət: {r}/5</option>)}
-                  </select>
+
+                {/* Form Header Fields */}
+                <div className="grid md:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Müəllimin adı</label>
+                    <select value={obsForm.teacher_id} onChange={(e) => setObsForm({ ...obsForm, teacher_id: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                      <option value="">Müəllim seçin...</option>
+                      {teachers.map((t) => <option key={t.id} value={t.id}>{t.full_name}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Sinif</label>
+                    <select value={obsForm.class_name} onChange={(e) => setObsForm({ ...obsForm, class_name: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                      <option value="">Sinif...</option>
+                      {scopedClasses.map((c) => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Fənn</label>
+                    <input type="text" placeholder="məs: Riyaziyyat" value={obsForm.subject} onChange={(e) => setObsForm({ ...obsForm, subject: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Tarix</label>
+                    <input type="date" value={obsForm.observed_date} onChange={(e) => setObsForm({ ...obsForm, observed_date: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                  </div>
                 </div>
-                <textarea rows={2} placeholder="Güclü tərəflər" value={obsForm.strengths} onChange={(e) => setObsForm({ ...obsForm, strengths: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-                <textarea rows={2} placeholder="İnkişaf sahələri" value={obsForm.areas_to_improve} onChange={(e) => setObsForm({ ...obsForm, areas_to_improve: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-                <textarea rows={2} placeholder="Metodik tövsiyələr" value={obsForm.recommendations} onChange={(e) => setObsForm({ ...obsForm, recommendations: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-                <button type="submit" className="w-full py-2.5 rounded-xl bg-[#3478DB] text-white text-xs font-semibold hover:opacity-90 transition">Müşahidəni Yadda Saxla</button>
+
+                <div className="grid md:grid-cols-3 gap-3">
+                  <input type="text" placeholder="Dərsin mövzusu" value={obsForm.lesson_topic} onChange={(e) => setObsForm({ ...obsForm, lesson_topic: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                  <input type="text" placeholder="Təlim nəticəsi" value={obsForm.learning_outcome} onChange={(e) => setObsForm({ ...obsForm, learning_outcome: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                  <input type="text" placeholder="Şagirdlərə təqdim edilən meyarlar" value={obsForm.presented_criteria} onChange={(e) => setObsForm({ ...obsForm, presented_criteria: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                </div>
+
+                {/* 11 Criteria Table */}
+                <div className="overflow-x-auto border border-slate-200 rounded-2xl">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-[#F4F7FB] text-slate-700 font-bold border-b border-slate-200">
+                      <tr>
+                        <th className="p-3 w-64">№ / Meyar</th>
+                        <th className="p-3 w-36 text-center">Seçim (1–4)</th>
+                        <th className="p-3">Müşahidə qeydi / Konkret nümunə</th>
+                        <th className="p-3">Güclü tərəf / İnkişaf istiqaməti</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {obsForm.rubric_items.map((item, idx) => {
+                        const meta = RUBRIK_CRITERIA[idx];
+                        return (
+                          <tr key={item.id} className="align-top hover:bg-slate-50/60">
+                            <td className="p-3">
+                              <div className="font-bold text-[#172B4D]">{item.id}. {item.title}</div>
+                              <div className="text-[11px] text-slate-400 mt-0.5">{meta?.hint}</div>
+                            </td>
+                            <td className="p-3">
+                              <div className="flex items-center justify-center gap-1">
+                                {[1, 2, 3, 4].map((lv) => (
+                                  <button
+                                    key={lv}
+                                    type="button"
+                                    onClick={() => {
+                                      const next = [...obsForm.rubric_items];
+                                      next[idx] = { ...next[idx], level: lv };
+                                      setObsForm({ ...obsForm, rubric_items: next });
+                                    }}
+                                    className={`w-7 h-7 rounded-lg font-bold text-xs transition ${
+                                      item.level === lv ? 'bg-[#3478DB] text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-[#EAF2FF]'
+                                    }`}
+                                  >
+                                    {lv}
+                                  </button>
+                                ))}
+                              </div>
+                            </td>
+                            <td className="p-3">
+                              <textarea
+                                rows={2}
+                                placeholder="Konkret müşahidə faktı..."
+                                value={item.note}
+                                onChange={(e) => {
+                                  const next = [...obsForm.rubric_items];
+                                  next[idx] = { ...next[idx], note: e.target.value };
+                                  setObsForm({ ...obsForm, rubric_items: next });
+                                }}
+                                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs"
+                              />
+                            </td>
+                            <td className="p-3">
+                              <textarea
+                                rows={2}
+                                placeholder="İnkişaf etdirilməlidir / güclü tərəf..."
+                                value={item.direction}
+                                onChange={(e) => {
+                                  const next = [...obsForm.rubric_items];
+                                  next[idx] = { ...next[idx], direction: e.target.value };
+                                  setObsForm({ ...obsForm, rubric_items: next });
+                                }}
+                                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs"
+                              />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Yekun Rəy */}
+                <div className="grid md:grid-cols-2 gap-3">
+                  <textarea rows={2} placeholder="Ümumi güclü tərəflər" value={obsForm.strengths} onChange={(e) => setObsForm({ ...obsForm, strengths: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                  <textarea rows={2} placeholder="İnkişaf etdirilməsi tövsiyə olunan istiqamətlər" value={obsForm.areas_to_improve} onChange={(e) => setObsForm({ ...obsForm, areas_to_improve: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                  <textarea rows={2} placeholder="Növbəti müşahidə üçün əsas diqqət nöqtəsi" value={obsForm.recommendations} onChange={(e) => setObsForm({ ...obsForm, recommendations: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                  <div className="space-y-2">
+                    <textarea rows={1} placeholder="Müəllimlə nəticələrin müzakirəsinə dair qeyd" value={obsForm.discussion_note} onChange={(e) => setObsForm({ ...obsForm, discussion_note: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                    <div className="flex items-center gap-2">
+                      <label className="text-xs font-semibold text-slate-500 shrink-0">Növbəti müşahidə:</label>
+                      <input type="date" value={obsForm.follow_up_date} onChange={(e) => setObsForm({ ...obsForm, follow_up_date: e.target.value })} className="flex-1 px-3 py-1.5 rounded-xl border border-slate-200 text-xs" />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex justify-end">
+                  <button type="submit" className="px-6 py-2.5 rounded-xl bg-[#159B75] text-white text-xs font-bold hover:opacity-90 transition">
+                    RUBRİK – MÜŞAHİDƏ FORMASINI Yadda Saxla
+                  </button>
+                </div>
               </form>
 
-              <div className="lg:col-span-2 space-y-3">
-                {scopedObservations.map((o) => (
-                  <div key={o.id} className="bg-white p-4 rounded-2xl border border-slate-200 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div className="font-bold text-sm">{o.teacher?.full_name || 'Müəllim'} — {o.class_name} ({o.subject})</div>
-                      <span className="px-2.5 py-1 rounded-full bg-[#EAF2FF] text-[#3478DB] text-xs font-bold">{o.rating}/5 • {o.observed_date}</span>
+              {/* Saved Observations List */}
+              <div className="space-y-3">
+                <h3 className="text-sm font-bold text-[#172B4D]">Qeydə Alınmış Dərs Müşahidələri ({scopedObservations.length})</h3>
+                {scopedObservations.map((o) => {
+                  const cs = o.criteria_scores || {};
+                  const critCount = Array.isArray(cs.criteria) ? cs.criteria.length : 0;
+                  return (
+                    <div key={o.id} className="bg-white p-4 rounded-2xl border border-slate-200 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="font-bold text-sm">{o.teacher?.full_name || 'Müəllim'} — {o.class_name} ({o.subject})</div>
+                          <div className="text-xs text-slate-500">{o.observed_date} {o.lesson_topic ? `• Mövzu: ${o.lesson_topic}` : ''} {critCount ? `• ${critCount} meyar` : ''}</div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button onClick={() => setSelectedObs(selectedObs?.id === o.id ? null : o)} className="px-3 py-1.5 rounded-lg bg-[#EAF2FF] text-[#3478DB] text-xs font-semibold">
+                            {selectedObs?.id === o.id ? 'Bağla' : 'Rubrikə Bax'}
+                          </button>
+                          <button onClick={() => exportObservationWord(o)} className="px-3 py-1.5 rounded-lg bg-[#159B75] text-white text-xs font-semibold">
+                            Word (.doc)
+                          </button>
+                        </div>
+                      </div>
+                      {selectedObs?.id === o.id && (
+                        <div className="pt-3 border-t border-slate-100 space-y-2 text-xs">
+                          {cs.learning_outcome && <div><strong>Təlim nəticəsi:</strong> {cs.learning_outcome}</div>}
+                          {Array.isArray(cs.criteria) && (
+                            <div className="grid md:grid-cols-2 gap-2">
+                              {cs.criteria.map((c) => (
+                                <div key={c.id} className="p-2.5 rounded-xl bg-[#F4F7FB] border border-slate-200">
+                                  <div className="font-bold text-[#172B4D]">{c.id}. {c.title} — <span className="text-[#3478DB]">Seçim: {c.level}</span></div>
+                                  {c.note && <div className="text-slate-600 mt-0.5">{c.note}</div>}
+                                  {c.direction && <div className="text-emerald-700 mt-0.5">{c.direction}</div>}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                          {o.strengths && <div className="text-emerald-700"><strong>Ümumi güclü tərəflər:</strong> {o.strengths}</div>}
+                          {o.areas_to_improve && <div className="text-amber-700"><strong>İnkişaf istiqamətləri:</strong> {o.areas_to_improve}</div>}
+                          {o.recommendations && <div className="text-slate-700"><strong>Növbəti diqqət nöqtəsi:</strong> {o.recommendations}</div>}
+                        </div>
+                      )}
                     </div>
-                    {o.lesson_topic && <div className="text-xs text-slate-600"><strong>Mövzu:</strong> {o.lesson_topic}</div>}
-                    {o.strengths && <div className="text-xs text-emerald-700"><strong>Güclü tərəflər:</strong> {o.strengths}</div>}
-                    {o.recommendations && <div className="text-xs text-slate-700"><strong>Tövsiyə:</strong> {o.recommendations}</div>}
-                  </div>
-                ))}
+                  );
+                })}
                 {scopedObservations.length === 0 && (
                   <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center text-xs text-slate-400">Hələ dərs müşahidəsi qeydə alınmayıb.</div>
                 )}
