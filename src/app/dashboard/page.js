@@ -624,7 +624,8 @@ export default function TeacherDashboard() {
   // Teacher-scoped student development map
   const analysisStudents = students.filter((s) => myClassNames.includes(s.class_name));
   const activeStudentId = selectedStudentId || analysisStudents[0]?.id || '';
-  const studentMap = activeStudentId ? computeStudentDevelopmentMap(activeStudentId, myScores, rules) : null;
+  const activeStudentObj = analysisStudents.find((s) => s.id === activeStudentId) || null;
+  const studentMap = activeStudentObj ? computeStudentDevelopmentMap(activeStudentObj, myScores, rules) : null;
 
   // Teacher tasks
   const myTasks = plans.filter((p) => !p.class_name || myClassNames.includes(p.class_name));
@@ -1101,18 +1102,18 @@ export default function TeacherDashboard() {
                 <div className="grid md:grid-cols-2 gap-4">
                   <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-2">
                     <h3 className="text-sm font-bold">Güclü və Zəif İstiqamətlər</h3>
-                    <div className="text-xs text-emerald-700"><strong>Güclü:</strong> {studentMap.strongSubjects.join(', ') || 'Hələ kifayət qədər məlumat yoxdur'}</div>
-                    <div className="text-xs text-red-700"><strong>Risk / Zəif:</strong> {studentMap.weakSubjects.join(', ') || 'Yoxdur'}</div>
+                    <div className="text-xs text-emerald-700"><strong>Güclü:</strong> {(studentMap.strongSubjects || []).map((x) => x.subject).join(', ') || 'Hələ kifayət qədər məlumat yoxdur'}</div>
+                    <div className="text-xs text-red-700"><strong>Risk / Dəstək tələb edən:</strong> {(studentMap.needsSupportSubjects || []).map((x) => x.subject).join(', ') || 'Yoxdur'}</div>
                   </div>
                   <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-2">
-                    <h3 className="text-sm font-bold">Qiymət Dinamikası</h3>
-                    {studentMap.timeline.slice(-6).map((t, i) => (
+                    <h3 className="text-sm font-bold">Fənn Üzrə Dinamika</h3>
+                    {(studentMap.subjectRows || []).map((sr, i) => (
                       <div key={i} className="flex justify-between text-xs border-b border-slate-100 pb-1">
-                        <span>{t.date} • {t.title}</span>
-                        <span className="font-bold text-[#3478DB]">{t.score}</span>
+                        <span>{sr.subject} ({sr.timeline.length} qiymət)</span>
+                        <span className="font-bold text-[#3478DB]">Orta: {sr.avg ?? '—'} {sr.delta !== null ? `(${sr.delta >= 0 ? '+' : ''}${sr.delta})` : ''}</span>
                       </div>
                     ))}
-                    {studentMap.timeline.length === 0 && <p className="text-xs text-slate-400">Hələ nəticə yoxdur.</p>}
+                    {(studentMap.subjectRows || []).length === 0 && <p className="text-xs text-slate-400">Hələ nəticə yoxdur.</p>}
                   </div>
                 </div>
               )}

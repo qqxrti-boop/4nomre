@@ -206,7 +206,7 @@ export default function DeputyPage() {
   });
 
   const classPriorities = computeClassPriorities(scopedClasses, scopedStudents, scopedSubmissions, scopedScores, rules);
-  const dailyAlerts = computeDailyDirectorAlerts(classPriorities, scopedSubmissions, scopedPlans, periods);
+  const dailyAlerts = computeDailyDirectorAlerts(classPriorities, scopedSubmissions, scopedScores, scopedPlans);
   const allSubjects = [...new Set(scopedSubmissions.map((s) => s.subject).filter(Boolean))].sort();
 
   const gradedScores = scopedScores.filter((s) => !s.is_absent && s.score !== null && s.score !== undefined);
@@ -218,7 +218,7 @@ export default function DeputyPage() {
     : '—';
 
   const activeClass = selectedClass || scopedClasses[0] || '';
-  const classMatrix = activeClass ? computeUnifiedClassMatrix(activeClass, scopedStudents, scopedSubmissions, scopedScores, rules) : { subjects: [], rows: [] };
+  const classMatrix = activeClass ? computeUnifiedClassMatrix(activeClass, scopedSubmissions, scopedScores) : { periodHeaders: [], rows: [] };
 
   // Actions
   async function handleSaveObservation(e) {
@@ -481,13 +481,13 @@ export default function DeputyPage() {
                 ) : (
                   <div className="space-y-2">
                     {dailyAlerts.map((al, i) => (
-                      <div key={i} className={`p-3 rounded-xl border text-xs flex items-start gap-2.5 ${
-                        al.level === 'critical' ? 'bg-red-50 border-red-200 text-red-800'
-                          : al.level === 'warning' ? 'bg-amber-50 border-amber-200 text-amber-800'
+                      <div key={al.id || i} className={`p-3 rounded-xl border text-xs flex items-start gap-2.5 ${
+                        al.severity === 'urgent' ? 'bg-red-50 border-red-200 text-red-800'
+                          : al.severity === 'warning' ? 'bg-amber-50 border-amber-200 text-amber-800'
+                          : al.severity === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                           : 'bg-[#EAF2FF] border-blue-200 text-[#172B4D]'
                       }`}>
-                        <span className="font-bold uppercase">{al.title}:</span>
-                        <span>{al.detail}</span>
+                        <span>{al.text}</span>
                       </div>
                     ))}
                   </div>
@@ -577,21 +577,35 @@ export default function DeputyPage() {
                 <table className="w-full text-xs text-left">
                   <thead className="bg-[#F4F7FB] text-slate-600 font-semibold border-b border-slate-200">
                     <tr>
-                      <th className="p-3">Şagird</th>
-                      {classMatrix.subjects.map((sub) => <th key={sub} className="p-3">{sub}</th>)}
-                      <th className="p-3">Ümumi orta</th>
+                      <th className="p-3">Fənn</th>
+                      <th className="p-3">Müəllim</th>
+                      {(classMatrix.periodHeaders || []).map((ph) => <th key={ph} className="p-3">{ph}</th>)}
+                      <th className="p-3">Orta bal</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {classMatrix.rows.map((r) => (
-                      <tr key={r.student.id} className="hover:bg-slate-50">
-                        <td className="p-3 font-medium">{r.student.full_name}</td>
-                        {classMatrix.subjects.map((sub) => (
-                          <td key={sub} className="p-3">{r.bySubject[sub]?.avg ?? '—'}</td>
-                        ))}
-                        <td className="p-3 font-bold text-[#3478DB]">{r.overallAvg ?? '—'}</td>
+                    {(classMatrix.rows || []).map((r, idx) => (
+                      <tr key={idx} className="hover:bg-slate-50">
+                        <td className="p-3 font-semibold">{r.subject}</td>
+                        <td className="p-3 text-slate-600">{r.teacher}</td>
+                        {(classMatrix.periodHeaders || []).map((ph) => {
+                          const cell = r.periods?.[ph];
+                          return (
+                            <td key={ph} className="p-3">
+                              {cell ? (
+                                <span className={`px-2 py-0.5 rounded-md font-semibold ${cell.confirmed ? 'bg-emerald-50 text-[#159B75]' : 'bg-amber-50 text-amber-700'}`}>
+                                  {cell.avg ?? '—'}
+                                </span>
+                              ) : '—'}
+                            </td>
+                          );
+                        })}
+                        <td className="p-3 font-bold text-[#3478DB]">{r.allAvg ?? '—'}</td>
                       </tr>
                     ))}
+                    {(classMatrix.rows || []).length === 0 && (
+                      <tr><td colSpan={(classMatrix.periodHeaders?.length || 0) + 3} className="p-6 text-center text-slate-400">Bu sinif üzrə KSQ/BSQ məlumatı yoxdur.</td></tr>
+                    )}
                   </tbody>
                 </table>
               </div>
