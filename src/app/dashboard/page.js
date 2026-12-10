@@ -116,6 +116,11 @@ export default function MainDashboard() {
       prof = created;
     }
 
+    if (prof.role === 'administrator') {
+      router.replace('/admin');
+      return;
+    }
+
     setProfile(prof);
     setEditFullName(prof.full_name || '');
     setEditPhone(prof.phone || '');

@@ -36,7 +36,7 @@ const INFO_MODALS = {
   },
   contact: {
     title: 'Əlaqə və Texniki Dəstək',
-    body: 'Qeydiyyat, rol təyinatı, şifrə bərpası və ya texniki dəstək üçün məktəb rəhbərliyi və sistem administratoru ilə əlaqə saxlaya bilərsiniz: musaismayilov55@gmail.com',
+    body: 'Qeydiyyat, rol təyinatı, şifrə bərpası və ya texniki dəstək üçün məktəb rəhbərliyi ilə əlaqə saxlaya bilərsiniz.',
   },
 };
 
@@ -90,9 +90,19 @@ export default function AuthPage() {
     }
   }
 
+  async function redirectByRole(userId) {
+    if (!userId) return router.push('/dashboard');
+    const { data: prof } = await supabase.from('profiles').select('role').eq('id', userId).maybeSingle();
+    if (prof?.role === 'administrator') {
+      router.replace('/admin');
+    } else {
+      router.replace('/dashboard');
+    }
+  }
+
   async function checkExistingSession() {
     const { data: { session } } = await supabase.auth.getSession();
-    if (session?.user) router.push('/dashboard');
+    if (session?.user) await redirectByRole(session.user.id);
   }
 
   function switchMode(nextMode) {
@@ -140,19 +150,19 @@ export default function AuthPage() {
         });
         if (signUpErr) throw signUpErr;
         if (data.session) {
-          router.push('/dashboard');
+          await redirectByRole(data.session.user?.id);
         } else {
           setMessage('Qeydiyyat tamamlandı! İndi hesabınızla daxil ola bilərsiniz.');
           setMode('login');
           setRegStep(1);
         }
       } else {
-        const { error: signInErr } = await supabase.auth.signInWithPassword({
+        const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
           email: email.trim(),
           password,
         });
         if (signInErr) throw signInErr;
-        router.push('/dashboard');
+        await redirectByRole(signInData?.user?.id);
       }
     } catch (err) {
       setError(err.message || 'Xəta baş verdi.');

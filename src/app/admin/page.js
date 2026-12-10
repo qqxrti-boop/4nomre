@@ -8,7 +8,8 @@ import {
   ShieldCheck, LogOut, LockKeyhole, CalendarDays, Users,
   UploadCloud, Download, History, Settings, MessageSquare,
   BarChart3, ArrowLeft, Pencil, Trash2, CheckCircle2, Printer,
-  Layers, Plus, ExternalLink, Share2, X, GraduationCap, Award, Menu
+  Layers, Plus, ExternalLink, Share2, X, GraduationCap, Award, Menu,
+  Search, RefreshCw, TrendingUp, BookOpen
 } from 'lucide-react';
 
 export default function DedicatedAdminPanel() {
@@ -16,6 +17,7 @@ export default function DedicatedAdminPanel() {
   const [profile, setProfile] = useState(null);
   const [tab, setTab] = useState('stats'); // stats | quality | locks | messages | classes | ksq | audit | users | services | settings
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   const [schools, setSchools] = useState([]);
   const [submissions, setSubmissions] = useState([]);
@@ -36,9 +38,14 @@ export default function DedicatedAdminPanel() {
   const [bsqSem, setBsqSem] = useState('1');
   const [unlockHours, setUnlockHours] = useState({});
 
-  // Quality & Quantity filters
+  // Filters & Searches
   const [qClass, setQClass] = useState('ALL');
   const [qSubject, setQSubject] = useState('ALL');
+  const [lockStatusFilter, setLockStatusFilter] = useState('ALL'); // ALL | LOCKED | OPEN
+  const [lockSearch, setLockSearch] = useState('');
+  const [userSearch, setUserSearch] = useState('');
+  const [userRoleFilter, setUserRoleFilter] = useState('ALL');
+  const [studSearch, setStudSearch] = useState('');
 
   // Services form
   const [svcTitle, setSvcTitle] = useState('');
@@ -65,13 +72,13 @@ export default function DedicatedAdminPanel() {
   const [showResultsModal, setShowResultsModal] = useState(false);
 
   const [siteSettings, setSiteSettings] = useState({
-    hero_badge: '4 Nömrəli Məktəb-Lisey Qiymətləndirmə Portalı',
+    hero_badge: 'Məktəbin idarəetməsi bir mərkəzdə',
     hero_title_1: 'Şəffaf Qiymətləndirmə,',
     hero_title_2: 'Güclü Gələcək!',
-    hero_subtitle: 'Quba şəhər Hikmət Hüseynov adına 4 nömrəli humanitar fənnlər təmayüllü məktəb-lisey üzrə 2–11-ci siniflərin KSQ və BSQ ballarının elektron daxil edilməsi və analitikası.',
-    card1_title: 'UTİS Excel',
-    card2_title: 'KSQ & BSQ',
-    card3_title: '24 Saat Nəzarət',
+    hero_subtitle: 'Məktəbinizin şagird, müəllim, sinif və qiymətləndirmə məlumatlarını vahid platformada idarə edin.',
+    card1_title: 'Ümumi məktəb bazası',
+    card2_title: 'KSQ və BSQ qiymətləndirməsi',
+    card3_title: 'Avtomatik hesabat və analitika',
     menu_stats: 'Statistika',
     menu_my_info: 'Məlumatlarım',
     menu_ksq: 'Təsdiq edilmiş KSQ-lər',
@@ -100,62 +107,68 @@ export default function DedicatedAdminPanel() {
   }
 
   async function refreshAll() {
-    const [
-      { data: schData },
-      { data: subData },
-      { data: studData },
-      { data: ksqData },
-      { data: subjData },
-      { data: profData },
-      { data: scData },
-      { data: logData },
-      { data: msgData },
-      { data: setRow },
-      { data: svcData },
-      { data: scClsData },
-    ] = await Promise.all([
-      supabase.from('schools').select('*').order('name'),
-      supabase.from('ksq_submissions').select('*, profiles(full_name), ksq_periods(title, ksq_date, eval_type), schools(name)').order('confirmed_at', { ascending: false }),
-      supabase.from('students').select('*, schools(name)').order('class_name').order('full_name'),
-      supabase.from('ksq_periods').select('*, schools(name)').order('ksq_date'),
-      supabase.from('subjects').select('*').order('name'),
-      supabase.from('profiles').select('*, schools(name)').order('full_name'),
-      supabase.from('ksq_scores').select('score, grade, is_absent, student_id, students(full_name, utis_code, class_name, school_id), ksq_submissions(subject, class_name, school_id, ksq_period_id, ksq_periods(title, eval_type))'),
-      supabase.from('score_audit_logs').select('*, profiles(full_name), students(full_name, class_name)').order('created_at', { ascending: false }).limit(50),
-      supabase.from('support_messages').select('*, profiles(full_name, phone), schools(name)').order('created_at', { ascending: false }),
-      supabase.from('site_settings').select('*').eq('id', 1).maybeSingle(),
-      supabase.from('services').select('*').order('created_at', { ascending: false }),
-      supabase.from('school_classes').select('*, schools(name)').order('grade_level').order('section_index'),
-    ]);
+    setRefreshing(true);
+    try {
+      const [
+        { data: schData },
+        { data: subData },
+        { data: studData },
+        { data: ksqData },
+        { data: subjData },
+        { data: profData },
+        { data: scData },
+        { data: logData },
+        { data: msgData },
+        { data: setRow },
+        { data: svcData },
+        { data: scClsData },
+      ] = await Promise.all([
+        supabase.from('schools').select('*').order('name'),
+        supabase.from('ksq_submissions').select('*, profiles(full_name), ksq_periods(title, ksq_date, eval_type), schools(name)').order('confirmed_at', { ascending: false }),
+        supabase.from('students').select('*, schools(name)').order('class_name').order('full_name'),
+        supabase.from('ksq_periods').select('*, schools(name)').order('ksq_date'),
+        supabase.from('subjects').select('*').order('name'),
+        supabase.from('profiles').select('*, schools(name)').order('full_name'),
+        supabase.from('ksq_scores').select('score, grade, is_absent, student_id, students(full_name, utis_code, class_name, school_id), ksq_submissions(subject, class_name, school_id, ksq_period_id, ksq_periods(title, eval_type))'),
+        supabase.from('score_audit_logs').select('*, profiles(full_name), students(full_name, class_name)').order('created_at', { ascending: false }).limit(50),
+        supabase.from('support_messages').select('*, profiles(full_name, phone), schools(name)').order('created_at', { ascending: false }),
+        supabase.from('site_settings').select('*').eq('id', 1).maybeSingle(),
+        supabase.from('services').select('*').order('created_at', { ascending: false }),
+        supabase.from('school_classes').select('*, schools(name)').order('grade_level').order('section_index'),
+      ]);
 
-    setSchools(schData || []);
-    setSubmissions(subData || []);
-    setStudents(studData || []);
-    setKsqPeriods(ksqData || []);
-    setSubjects(subjData || []);
-    setProfiles(profData || []);
-    setAllScores(scData || []);
-    setAuditLogs(logData || []);
-    setMessages(msgData || []);
-    if (setRow) setSiteSettings((p) => ({ ...p, ...setRow }));
-    setServicesList(svcData || []);
-    setSchoolClasses(scClsData || []);
+      setSchools(schData || []);
+      setSubmissions(subData || []);
+      setStudents(studData || []);
+      setKsqPeriods(ksqData || []);
+      setSubjects(subjData || []);
+      setProfiles(profData || []);
+      setAllScores(scData || []);
+      setAuditLogs(logData || []);
+      setMessages(msgData || []);
+      if (setRow) setSiteSettings((p) => ({ ...p, ...setRow }));
+      setServicesList(svcData || []);
+      setSchoolClasses(scClsData || []);
+    } finally {
+      setRefreshing(false);
+    }
   }
 
   const isSuper = profile?.role === 'administrator';
   const singleSchoolId = schools[0]?.id || profile?.school_id || null;
+  const singleSchoolName = schools[0]?.name || 'Quba şəhər Hikmət Hüseynov adına 4 nömrəli humanitar fənnlər təmayüllü məktəb-lisey';
   const filterBySchool = (arr) => arr;
   const targetSchoolForCreate = singleSchoolId;
 
-  // Global stats (for Statistika tab)
+  // Global stats
   const visibleStudents = filterBySchool(students);
   const visibleSubmissions = filterBySchool(submissions);
   const visibleProfiles = filterBySchool(profiles);
   const visibleMessages = filterBySchool(messages);
   const openMsgCount = visibleMessages.filter((m) => m.status === 'open').length;
+  const lockedSubCount = visibleSubmissions.filter((s) => s.confirmed_at && nowMs > (s.unlocked_until ? new Date(s.unlocked_until).getTime() : 0)).length;
 
   const visibleScores = allScores;
-
   const gradedScores = visibleScores.filter((s) => !s.is_absent && s.grade);
   const gCounts = { 2: 0, 3: 0, 4: 0, 5: 0 };
   let sumVal = 0;
@@ -170,6 +183,9 @@ export default function DedicatedAdminPanel() {
   });
   const totalGraded = gradedScores.length;
   const avgVal = totalGraded ? (sumVal / totalGraded).toFixed(1) : '0.0';
+  const globalQuantity = totalGraded ? (((gCounts[3] + gCounts[4] + gCounts[5]) / totalGraded) * 100).toFixed(1) : '0.0';
+  const globalQuality = totalGraded ? (((gCounts[4] + gCounts[5]) / totalGraded) * 100).toFixed(1) : '0.0';
+
   const classChartRows = Object.entries(classAvgMap).sort().slice(0, 12).map(([cls, d]) => ({
     cls,
     avg: Number((d.sum / d.count).toFixed(1)),
@@ -253,6 +269,25 @@ export default function DedicatedAdminPanel() {
     XLSX.writeFile(wb, 'UTIS_numune.xlsx');
   }
 
+  function exportQualityExcel() {
+    if (!qRows.length) return setStatusMsg('İxrac üçün nəticə tapılmadı.');
+    const rows = qRows.map((r) => ({
+      'Sinif': r.cls,
+      'Fənn': r.subj,
+      '5': r.g5,
+      '4': r.g4,
+      '3': r.g3,
+      '2': r.g2,
+      'Orta Bal': r.avg,
+      'Kəmiyyət %': r.quantity,
+      'Keyfiyyət %': r.quality,
+    }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Keyfiyyet_Kemiyyet');
+    XLSX.writeFile(wb, 'QUBA04_Keyfiyyet_Kemiyyet.xlsx');
+  }
+
   async function addBsqPeriod(e) {
     e.preventDefault();
     if (!targetSchoolForCreate) return setStatusMsg('Məktəb məlumatı tapılmadı (QUBA-04).');
@@ -269,17 +304,31 @@ export default function DedicatedAdminPanel() {
     await refreshAll();
   }
 
+  async function deleteKsqPeriod(id) {
+    await supabase.from('ksq_periods').delete().eq('id', id);
+    setStatusMsg('Qiymətləndirmə tarixi silindi.');
+    await refreshAll();
+  }
+
   async function addSubject(e) {
     e.preventDefault();
     if (!newSubjectName.trim()) return;
-    await supabase.from('subjects').insert({ name: newSubjectName.trim() });
+    const { error } = await supabase.from('subjects').insert({ name: newSubjectName.trim() });
+    if (error) return setStatusMsg(error.message);
     setNewSubjectName('');
+    setStatusMsg('Yeni fənn əlavə edildi.');
+    await refreshAll();
+  }
+
+  async function deleteSubject(id) {
+    await supabase.from('subjects').delete().eq('id', id);
+    setStatusMsg('Fənn silindi.');
     await refreshAll();
   }
 
   async function updateUserRole(userId, role) {
     await supabase.from('profiles').update({ role }).eq('id', userId);
-    setStatusMsg('Rol yeniləndi.');
+    setStatusMsg('İstifadəçi rolu yeniləndi.');
     await refreshAll();
   }
 
@@ -296,6 +345,7 @@ export default function DedicatedAdminPanel() {
 
   async function deleteService(id) {
     await supabase.from('services').delete().eq('id', id);
+    setStatusMsg('Xidmət silindi.');
     await refreshAll();
   }
 
@@ -409,45 +459,105 @@ export default function DedicatedAdminPanel() {
     router.push('/');
   }
 
-  const roleTitle = profile?.role === 'administrator' ? 'Rəhbər İdarəetmə Paneli' : profile?.role === 'director' ? 'Direktor Paneli' : 'Müavin Paneli';
+  const roleTitle = profile?.role === 'administrator' ? 'Super Admin Paneli' : profile?.role === 'director' ? 'Direktor Paneli' : 'Müavin Paneli';
   const allKnownClasses = Array.from(new Set([...filterBySchool(schoolClasses).map(c => c.class_name), ...visibleStudents.map(s => s.class_name)])).sort();
 
-  const sideBtn = (id, label, Icon) => (
+  const filteredStudentsList = visibleStudents.filter((s) => {
+    if (studClassFilter && s.class_name !== studClassFilter) return false;
+    if (studSearch.trim()) {
+      const q = studSearch.trim().toLowerCase();
+      return (s.full_name || '').toLowerCase().includes(q) || (s.utis_code || '').toLowerCase().includes(q);
+    }
+    return true;
+  });
+
+  const filteredLocks = visibleSubmissions.filter((s) => {
+    const untilMs = s.unlocked_until ? new Date(s.unlocked_until).getTime() : 0;
+    const locked = Boolean(s.confirmed_at && nowMs > untilMs);
+    if (lockStatusFilter === 'LOCKED' && !locked) return false;
+    if (lockStatusFilter === 'OPEN' && locked) return false;
+    if (lockSearch.trim()) {
+      const q = lockSearch.trim().toLowerCase();
+      return (
+        (s.profiles?.full_name || '').toLowerCase().includes(q) ||
+        (s.subject || '').toLowerCase().includes(q) ||
+        (s.class_name || '').toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+
+  const filteredUsers = visibleProfiles.filter((p) => {
+    if (userRoleFilter !== 'ALL' && p.role !== userRoleFilter) return false;
+    if (userSearch.trim()) {
+      const q = userSearch.trim().toLowerCase();
+      return (p.full_name || '').toLowerCase().includes(q) || (p.email || '').toLowerCase().includes(q);
+    }
+    return true;
+  });
+
+  const sideBtn = (id, label, Icon, badge = 0) => (
     <button
       onClick={() => { setTab(id); setSidebarOpen(false); }}
-      className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm transition ${
-        tab === id ? 'bg-amber-500 text-slate-950 font-bold shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+      className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm transition ${
+        tab === id
+          ? 'bg-[#3478DB] text-white font-bold shadow-md shadow-[#3478DB]/25'
+          : 'text-[#EAF2FF]/80 hover:bg-white/10 hover:text-white'
       }`}
     >
-      <Icon className="w-4 h-4 shrink-0" />
-      <span className="truncate">{label}</span>
+      <span className="flex items-center gap-2.5 min-w-0">
+        <Icon className="w-4 h-4 shrink-0" />
+        <span className="truncate">{label}</span>
+      </span>
+      {badge > 0 && (
+        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${tab === id ? 'bg-white text-[#172B4D]' : 'bg-[#159B75] text-white'}`}>
+          {badge}
+        </span>
+      )}
     </button>
   );
 
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col">
-      <header className="no-print bg-slate-950 text-white px-3 sm:px-6 py-2.5 sticky top-0 z-30 shadow-md">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <button onClick={() => setSidebarOpen(!sidebarOpen)} className="lg:hidden p-1.5 rounded-lg text-slate-300 hover:bg-slate-800 shrink-0">
+    <div className="min-h-screen bg-[#F4F7FB] flex flex-col font-sans">
+      {/* Top Executive Header */}
+      <header className="no-print bg-[#172B4D] text-white px-3 sm:px-6 py-3 sticky top-0 z-30 shadow-lg border-b border-white/10">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button onClick={() => setSidebarOpen(!sidebarOpen)} className="lg:hidden p-2 rounded-xl text-[#EAF2FF] hover:bg-white/10 shrink-0">
               {sidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
-            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center font-bold shrink-0">
-              <ShieldCheck className="w-4 h-4 sm:w-5 sm:h-5" />
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-[#3478DB] to-[#159B75] text-white flex items-center justify-center font-bold shrink-0 shadow-md">
+              <ShieldCheck className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h1 className="font-bold text-xs sm:text-base truncate">{roleTitle}</h1>
-              <p className="text-[11px] sm:text-xs text-slate-300 truncate">{profile?.full_name}</p>
+              <div className="flex items-center gap-2">
+                <h1 className="font-extrabold text-sm sm:text-base truncate tracking-tight">{roleTitle}</h1>
+                <span className="hidden sm:inline-block px-2 py-0.5 rounded-full bg-[#3478DB]/30 border border-[#3478DB]/50 text-[#EAF2FF] text-[10px] font-bold">
+                  QUBA-04 ERP
+                </span>
+              </div>
+              <p className="text-[11px] sm:text-xs text-[#EAF2FF]/75 truncate">
+                {profile?.full_name} • {singleSchoolName}
+              </p>
             </div>
           </div>
 
-
-
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 order-2 sm:order-3">
-            <button onClick={() => router.push('/dashboard')} className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-[11px] sm:text-xs font-semibold flex items-center gap-1">
-              <ArrowLeft className="w-3.5 h-3.5" /> <span className="hidden xs:inline sm:inline">Əsas Menyu</span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={refreshAll}
+              disabled={refreshing}
+              title="Məlumatları yenilə"
+              className="p-2 sm:px-3 sm:py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-[#EAF2FF] text-xs font-semibold flex items-center gap-1.5 transition"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              <span className="hidden md:inline">Yenilə</span>
             </button>
-            <button onClick={logout} className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-[11px] sm:text-xs flex items-center gap-1">
+            {!isSuper && (
+              <button onClick={() => router.push('/dashboard')} className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#3478DB] hover:bg-[#2968C8] text-xs font-semibold flex items-center gap-1.5 transition">
+                <ArrowLeft className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Dərs Paneli</span>
+              </button>
+            )}
+            <button onClick={logout} className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/30 text-rose-100 text-xs font-semibold flex items-center gap-1.5 transition">
               <LogOut className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Çıxış</span>
             </button>
           </div>
@@ -455,14 +565,17 @@ export default function DedicatedAdminPanel() {
       </header>
 
       <div className="flex-1 flex max-w-7xl w-full mx-auto">
-        {/* Left Admin Sidebar */}
-        <aside className={`no-print ${sidebarOpen ? 'fixed top-14 bottom-0 left-0 z-40 block' : 'hidden'} lg:block w-64 shrink-0 bg-slate-900 text-white p-4 space-y-1.5 overflow-y-auto`}>
-          {sideBtn('stats', 'Statistika & Diaqramlar', BarChart3)}
+        {/* Left Executive Sidebar */}
+        <aside className={`no-print ${sidebarOpen ? 'fixed top-[61px] bottom-0 left-0 z-40 block' : 'hidden'} lg:block w-64 shrink-0 bg-[#172B4D] text-white p-4 space-y-1.5 overflow-y-auto border-r border-white/10`}>
+          <p className="px-3 pt-1 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#EAF2FF]/50">Analitika və Tədris</p>
+          {sideBtn('stats', 'Ümumi Baxış & Diaqramlar', BarChart3)}
           {sideBtn('quality', 'Keyfiyyət, Kəmiyyət, Orta Bal', Award)}
           {sideBtn('classes', 'Siniflər & Şagirdlər', GraduationCap)}
-          {sideBtn('locks', 'Kilid İdarəetməsi', LockKeyhole)}
-          {sideBtn('messages', `Müəllim Mesajları (${openMsgCount})`, MessageSquare)}
           {sideBtn('ksq', 'KSQ / BSQ & Fənlər', CalendarDays)}
+
+          <p className="px-3 pt-4 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#EAF2FF]/50">Nəzarət və İdarəetmə</p>
+          {sideBtn('locks', 'Kilid İdarəetməsi', LockKeyhole, lockedSubCount)}
+          {sideBtn('messages', 'Müəllim Mesajları', MessageSquare, openMsgCount)}
           {sideBtn('audit', 'Tarixçə (Audit Log)', History)}
           {sideBtn('users', 'İstifadəçilər', Users)}
           {sideBtn('services', 'Xidmətlər', Layers)}
@@ -470,56 +583,67 @@ export default function DedicatedAdminPanel() {
         </aside>
 
         <main className="flex-1 p-4 sm:p-6 space-y-6 overflow-x-hidden">
-
-
           {statusMsg && (
-            <div className="no-print p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm flex justify-between items-center">
+            <div className="no-print p-3.5 rounded-2xl bg-[#159B75]/10 border border-[#159B75]/30 text-[#159B75] text-sm font-semibold flex justify-between items-center shadow-sm">
               <span>{statusMsg}</span>
-              <button onClick={() => setStatusMsg('')} className="text-xs font-bold">Bağla</button>
+              <button onClick={() => setStatusMsg('')} className="text-xs font-bold px-2 py-1 rounded-lg hover:bg-[#159B75]/15">Bağla</button>
             </div>
           )}
 
-          {/* TAB: OFFICIAL STATISTIKA & CHARTS */}
+          {/* TAB: OVERVIEW & OFFICIAL STATISTIKA */}
           {tab === 'stats' && (
             <div className="space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-3">
+              {/* Executive Banner */}
+              <div className="bg-gradient-to-r from-[#172B4D] via-[#1E3A6D] to-[#3478DB] rounded-3xl p-6 text-white shadow-lg flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <h2 className="text-xl font-bold text-slate-900">Rəsmi Statistika və Göstəricilər</h2>
-                  <p className="text-xs text-slate-500">Ümumi şagird, yazılmış summativ sayı və qiymət diaqramları</p>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-[11px] font-bold text-[#EAF2FF]">
+                    <TrendingUp className="w-3.5 h-3.5 text-[#4ADE80]" /> Məktəb İdarəetmə Mərkəzi
+                  </span>
+                  <h2 className="text-xl sm:text-2xl font-extrabold mt-2 tracking-tight">Rəsmi Statistika və Göstəricilər</h2>
+                  <p className="text-xs sm:text-sm text-[#EAF2FF]/80 mt-0.5">{singleSchoolName}</p>
                 </div>
-                <button onClick={() => setShowResultsModal(true)} className="no-print px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold">
-                  Sinif KSQ Nəticələrinə Bax (Pəncərə)
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button onClick={() => setShowResultsModal(true)} className="no-print px-4 py-2.5 rounded-xl bg-[#159B75] hover:bg-[#118262] text-white text-xs font-bold shadow-md transition">
+                    Sinif KSQ Nəticələrinə Bax
+                  </button>
+                  <button onClick={() => setTab('classes')} className="no-print px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition">
+                    UTİS & Şagird Bazası
+                  </button>
+                </div>
               </div>
 
+              {/* Primary KPI Cards */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
-                  <p className="text-xs font-semibold text-slate-500 uppercase">Qeydiyyatlı Şagird Sayı</p>
-                  <p className="text-3xl font-extrabold text-slate-900 mt-1">{visibleStudents.length}</p>
+                <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm">
+                  <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Qeydiyyatlı Şagird</p>
+                  <p className="text-3xl font-extrabold text-[#172B4D] mt-1.5">{visibleStudents.length}</p>
+                  <p className="text-[11px] text-[#3478DB] font-semibold mt-1">{allKnownClasses.length} aktiv sinif</p>
                 </div>
-                <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
-                  <p className="text-xs font-semibold text-slate-500 uppercase">Yazılmış Summativ Sayı</p>
-                  <p className="text-3xl font-extrabold text-indigo-600 mt-1">{visibleSubmissions.length}</p>
+                <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm">
+                  <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Yazılmış Summativ</p>
+                  <p className="text-3xl font-extrabold text-[#3478DB] mt-1.5">{visibleSubmissions.length}</p>
+                  <p className="text-[11px] text-slate-500 mt-1">{lockedSubCount} kilidli cədvəl</p>
                 </div>
-                <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
-                  <p className="text-xs font-semibold text-slate-500 uppercase">Aktiv Müəllim Sayı</p>
-                  <p className="text-3xl font-extrabold text-emerald-600 mt-1">{visibleProfiles.filter((p) => p.role === 'teacher').length}</p>
+                <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm">
+                  <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Aktiv Müəllim</p>
+                  <p className="text-3xl font-extrabold text-[#159B75] mt-1.5">{visibleProfiles.filter((p) => p.role === 'teacher').length}</p>
+                  <p className="text-[11px] text-slate-500 mt-1">Cəmi {visibleProfiles.length} hesab</p>
                 </div>
-                <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
-                  <p className="text-xs font-semibold text-slate-500 uppercase">Ümumi Orta Bal</p>
-                  <p className="text-3xl font-extrabold text-amber-600 mt-1">{avgVal}</p>
+                <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm">
+                  <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Ümumi Orta Bal</p>
+                  <p className="text-3xl font-extrabold text-amber-600 mt-1.5">{avgVal}</p>
+                  <p className="text-[11px] text-[#159B75] font-semibold mt-1">Keyfiyyət: {globalQuality}% • Kəmiyyət: {globalQuantity}%</p>
                 </div>
               </div>
 
               {/* Official Visual Charts */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {/* Grade Distribution Bar Chart */}
-                <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
-                  <h3 className="font-bold text-slate-900 text-sm">Qiymətlərin Rəsmi Paylanma Diaqramı</h3>
+                <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm space-y-4">
+                  <h3 className="font-bold text-[#172B4D] text-sm">Qiymətlərin Rəsmi Paylanma Diaqramı</h3>
                   <div className="space-y-3">
                     {[
-                      { g: 5, label: 'Qiymət 5 (Əla)', color: 'bg-emerald-500', count: gCounts[5] },
-                      { g: 4, label: 'Qiymət 4 (Yaxşı)', color: 'bg-sky-500', count: gCounts[4] },
+                      { g: 5, label: 'Qiymət 5 (Əla)', color: 'bg-[#159B75]', count: gCounts[5] },
+                      { g: 4, label: 'Qiymət 4 (Yaxşı)', color: 'bg-[#3478DB]', count: gCounts[4] },
                       { g: 3, label: 'Qiymət 3 (Kafi)', color: 'bg-amber-500', count: gCounts[3] },
                       { g: 2, label: 'Qiymət 2 (Qeyri-kafi)', color: 'bg-rose-500', count: gCounts[2] },
                     ].map((item) => {
@@ -530,7 +654,7 @@ export default function DedicatedAdminPanel() {
                             <span>{item.label}</span>
                             <span>{item.count} nəfər ({pct}%)</span>
                           </div>
-                          <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
+                          <div className="w-full h-3 bg-[#F4F7FB] rounded-full overflow-hidden">
                             <div className={`h-full ${item.color} rounded-full transition-all`} style={{ width: `${pct}%` }} />
                           </div>
                         </div>
@@ -539,15 +663,14 @@ export default function DedicatedAdminPanel() {
                   </div>
                 </div>
 
-                {/* Class Average Vertical Bar Chart */}
-                <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
-                  <h3 className="font-bold text-slate-900 text-sm">Siniflər üzrə Orta Bal Diaqramı</h3>
+                <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm space-y-4">
+                  <h3 className="font-bold text-[#172B4D] text-sm">Siniflər üzrə Orta Bal Diaqramı</h3>
                   {classChartRows.length ? (
                     <div className="h-48 flex items-end gap-3 pt-4 border-b border-slate-200">
                       {classChartRows.map((c) => (
                         <div key={c.cls} className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end">
-                          <span className="text-[11px] font-bold text-slate-700">{c.avg}</span>
-                          <div className="w-full max-w-[36px] bg-indigo-600 rounded-t-lg transition-all" style={{ height: `${Math.max(8, c.avg)}%` }} />
+                          <span className="text-[11px] font-bold text-[#172B4D]">{c.avg}</span>
+                          <div className="w-full max-w-[36px] bg-gradient-to-t from-[#172B4D] to-[#3478DB] rounded-t-lg transition-all" style={{ height: `${Math.max(8, c.avg)}%` }} />
                           <span className="text-xs font-semibold text-slate-600 pb-1">{c.cls}</span>
                         </div>
                       ))}
@@ -557,57 +680,100 @@ export default function DedicatedAdminPanel() {
                   )}
                 </div>
               </div>
+
+              {/* Recent Submissions Quick Table */}
+              <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-bold text-[#172B4D] text-sm">Son Summativ Təsdiqləri</h3>
+                  <button onClick={() => setTab('locks')} className="text-xs font-bold text-[#3478DB] hover:underline">Hamısına bax →</button>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="bg-[#F4F7FB] text-slate-600 uppercase">
+                        <th className="py-2.5 px-3 rounded-l-lg">Müəllim</th>
+                        <th className="py-2.5 px-3">Fənn / Sinif</th>
+                        <th className="py-2.5 px-3">Qiymətləndirmə</th>
+                        <th className="py-2.5 px-3 rounded-r-lg">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {visibleSubmissions.slice(0, 5).map((s) => {
+                        const untilMs = s.unlocked_until ? new Date(s.unlocked_until).getTime() : 0;
+                        const locked = s.confirmed_at && nowMs > untilMs;
+                        return (
+                          <tr key={s.id}>
+                            <td className="py-2.5 px-3 font-semibold text-[#172B4D]">{s.profiles?.full_name || '—'}</td>
+                            <td className="py-2.5 px-3">{s.subject} • <strong>{s.class_name}</strong></td>
+                            <td className="py-2.5 px-3">[{s.ksq_periods?.eval_type || 'KSQ'}] {s.ksq_periods?.title}</td>
+                            <td className="py-2.5 px-3">
+                              {locked
+                                ? <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-semibold">Kilidli</span>
+                                : <span className="px-2 py-0.5 rounded-full bg-[#159B75]/15 text-[#159B75] font-semibold">Açıq</span>}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {!visibleSubmissions.length && (
+                        <tr><td colSpan="4" className="py-6 text-center text-slate-400">Hələ summativ qeydi yoxdur.</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
           )}
 
-          {/* TAB: KEYFİYYƏT, KƏMİYYƏT VƏ ORTA BAL (SOL MENYUDAN + FİLTRLƏR) */}
+          {/* TAB: KEYFİYYƏT, KƏMİYYƏT VƏ ORTA BAL */}
           {tab === 'quality' && (
             <div className="space-y-5">
-              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+              <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h2 className="text-lg font-bold text-slate-900">Keyfiyyət, Kəmiyyət və Orta Bal</h2>
+                    <h2 className="text-lg font-bold text-[#172B4D]">Keyfiyyət, Kəmiyyət və Orta Bal</h2>
                     <p className="text-xs text-slate-500">Sinif və fənn üzrə filtr seçərək rəsmi göstəricilərə baxın</p>
                   </div>
-                  <button onClick={() => window.print()} className="no-print px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5">
-                    <Printer className="w-4 h-4" /> Çap / PDF
-                  </button>
+                  <div className="no-print flex gap-2">
+                    <button onClick={exportQualityExcel} className="px-3 py-1.5 rounded-xl bg-[#159B75] text-white text-xs font-semibold flex items-center gap-1.5">
+                      <Download className="w-4 h-4" /> Excel
+                    </button>
+                    <button onClick={() => window.print()} className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold flex items-center gap-1.5 hover:bg-[#F4F7FB]">
+                      <Printer className="w-4 h-4" /> Çap / PDF
+                    </button>
+                  </div>
                 </div>
 
-                {/* Filters: Class, Subject */}
                 <div className="no-print grid grid-cols-1 sm:grid-cols-2 gap-3">
-
-                  <select value={qClass} onChange={(e) => setQClass(e.target.value)} className="border rounded-xl px-3 py-2 text-xs bg-white font-medium">
+                  <select value={qClass} onChange={(e) => setQClass(e.target.value)} className="border border-slate-200 rounded-xl px-3 py-2 text-xs bg-[#F4F7FB]/60 font-semibold text-[#172B4D]">
                     <option value="ALL">Bütün siniflər</option>
                     {allKnownClasses.map((c) => <option key={c} value={c}>{c} sinfi</option>)}
                   </select>
-                  <select value={qSubject} onChange={(e) => setQSubject(e.target.value)} className="border rounded-xl px-3 py-2 text-xs bg-white font-medium">
+                  <select value={qSubject} onChange={(e) => setQSubject(e.target.value)} className="border border-slate-200 rounded-xl px-3 py-2 text-xs bg-[#F4F7FB]/60 font-semibold text-[#172B4D]">
                     <option value="ALL">Bütün fənlər</option>
                     {subjects.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
                   </select>
                 </div>
 
-                {/* Summary KPIs */}
                 <div className="grid grid-cols-3 gap-4">
-                  <div className="p-4 rounded-xl bg-amber-50 text-amber-900">
+                  <div className="p-4 rounded-xl bg-amber-50 text-amber-900 border border-amber-100">
                     <p className="text-xs font-semibold">Orta Bal</p>
                     <p className="text-2xl font-extrabold mt-1">{qAvgAll}</p>
                   </div>
-                  <div className="p-4 rounded-xl bg-sky-50 text-sky-900">
+                  <div className="p-4 rounded-xl bg-[#EAF2FF] text-[#172B4D] border border-[#3478DB]/20">
                     <p className="text-xs font-semibold">Kəmiyyət Faizi</p>
-                    <p className="text-2xl font-extrabold mt-1">{qQuantityAll}%</p>
+                    <p className="text-2xl font-extrabold mt-1 text-[#3478DB]">{qQuantityAll}%</p>
                   </div>
-                  <div className="p-4 rounded-xl bg-emerald-50 text-emerald-900">
+                  <div className="p-4 rounded-xl bg-[#159B75]/10 text-[#159B75] border border-[#159B75]/20">
                     <p className="text-xs font-semibold">Keyfiyyət Faizi</p>
                     <p className="text-2xl font-extrabold mt-1">{qQualityAll}%</p>
                   </div>
                 </div>
               </div>
 
-              <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto shadow-sm">
+              <div className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto shadow-sm">
                 <table className="w-full text-left text-sm">
                   <thead>
-                    <tr className="bg-slate-50 border-b text-xs text-slate-600 uppercase">
+                    <tr className="bg-[#F4F7FB] border-b text-xs text-slate-600 uppercase">
                       <th className="py-3 px-4">Sinif</th>
                       <th className="py-3 px-4">Fənn</th>
                       <th className="py-3 px-4">5 / 4 / 3 / 2</th>
@@ -618,13 +784,13 @@ export default function DedicatedAdminPanel() {
                   </thead>
                   <tbody className="divide-y">
                     {qRows.length ? qRows.map((r, i) => (
-                      <tr key={i}>
-                        <td className="py-2.5 px-4 font-bold">{r.cls}</td>
+                      <tr key={i} className="hover:bg-[#F4F7FB]/50">
+                        <td className="py-2.5 px-4 font-bold text-[#172B4D]">{r.cls}</td>
                         <td className="py-2.5 px-4">{r.subj}</td>
                         <td className="py-2.5 px-4 font-mono text-xs">{r.g5} / {r.g4} / {r.g3} / {r.g2}</td>
                         <td className="py-2.5 px-4 font-semibold">{r.avg}</td>
-                        <td className="py-2.5 px-4 text-sky-700 font-bold">{r.quantity}%</td>
-                        <td className="py-2.5 px-4 text-emerald-700 font-bold">{r.quality}%</td>
+                        <td className="py-2.5 px-4 text-[#3478DB] font-bold">{r.quantity}%</td>
+                        <td className="py-2.5 px-4 text-[#159B75] font-bold">{r.quality}%</td>
                       </tr>
                     )) : <tr><td colSpan="6" className="py-8 text-center text-slate-400">Seçilmiş filtr üzrə məlumat tapılmadı.</td></tr>}
                   </tbody>
@@ -649,33 +815,33 @@ export default function DedicatedAdminPanel() {
 
             return (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-6 space-y-4 shadow-sm">
+                <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 p-6 space-y-4 shadow-sm">
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="font-bold text-slate-900">Mövcud Siniflər ({mergedClasses.length})</h2>
+                    <h2 className="font-bold text-[#172B4D]">Mövcud Siniflər ({mergedClasses.length})</h2>
                     {targetSchoolForCreate && (
-                      <button type="button" onClick={seedStandardClassesForSchool} className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold">
+                      <button type="button" onClick={seedStandardClassesForSchool} className="px-2.5 py-1 rounded-lg bg-[#EAF2FF] hover:bg-[#3478DB]/20 text-[#3478DB] text-[11px] font-bold">
                         + 2–11 Sinifləri Yarat
                       </button>
                     )}
                   </div>
-                  <form onSubmit={saveSchoolClass} className="flex flex-wrap gap-2 bg-slate-50 p-3 rounded-xl border">
+                  <form onSubmit={saveSchoolClass} className="flex flex-wrap gap-2 bg-[#F4F7FB] p-3 rounded-xl border border-slate-200/70">
                     <select value={clsGrade} onChange={(e) => setClsGrade(e.target.value)} className="border rounded-xl px-2.5 py-2 text-sm bg-white">
                       {[2,3,4,5,6,7,8,9,10,11].map((g) => <option key={g} value={g}>{g}-ci sinif</option>)}
                     </select>
                     <input required maxLength={3} value={clsIndex} onChange={(e) => setClsIndex(e.target.value)} placeholder="İndeks" className="border rounded-xl px-3 py-2 text-sm w-24 bg-white" />
-                    <button type="submit" className="px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold">{clsEditId ? 'Saxla' : 'Əlavə et'}</button>
+                    <button type="submit" className="px-3.5 py-2 rounded-xl bg-[#3478DB] text-white text-xs font-bold">{clsEditId ? 'Saxla' : 'Əlavə et'}</button>
                     {clsEditId && <button type="button" onClick={() => { setClsEditId(null); setClsIndex('a'); }} className="px-2.5 py-2 rounded-xl border text-xs">Ləğv</button>}
                   </form>
                   <div className="divide-y max-h-[460px] overflow-y-auto">
                     {mergedClasses.map((c) => (
                       <div key={c.id || c.class_name} className="py-2.5 flex items-center justify-between text-sm">
                         <div className="flex items-center gap-2">
-                          <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-bold text-xs">{c.grade_level}</span>
+                          <span className="px-2 py-0.5 rounded bg-[#EAF2FF] text-[#3478DB] font-bold text-xs">{c.grade_level}</span>
                           <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 font-semibold text-xs">{c.section_index}</span>
-                          <span className="font-bold text-slate-900">{c.class_name} sinfi</span>
+                          <span className="font-bold text-[#172B4D]">{c.class_name} sinfi</span>
                         </div>
                         <div className="flex gap-2">
-                          <button onClick={() => { setClsEditId(c.id || null); setClsGrade(String(c.grade_level)); setClsIndex(c.section_index); }} className="px-2 py-1 rounded-lg border text-xs text-indigo-600 flex items-center gap-1"><Pencil className="w-3 h-3" /> Redaktə</button>
+                          <button onClick={() => { setClsEditId(c.id || null); setClsGrade(String(c.grade_level)); setClsIndex(c.section_index); }} className="px-2 py-1 rounded-lg border text-xs text-[#3478DB] flex items-center gap-1"><Pencil className="w-3 h-3" /> Redaktə</button>
                           {c.id && <button onClick={() => deleteSchoolClass(c.id)} className="px-2 py-1 rounded-lg border border-rose-200 text-xs text-rose-600 flex items-center gap-1"><Trash2 className="w-3 h-3" /> Sil</button>}
                         </div>
                       </div>
@@ -683,38 +849,49 @@ export default function DedicatedAdminPanel() {
                   </div>
                 </div>
 
-                <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-6 space-y-4 shadow-sm">
-                  <div className="bg-indigo-50/40 border border-dashed border-indigo-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-2">
+                <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 p-6 space-y-4 shadow-sm">
+                  <div className="bg-[#EAF2FF]/60 border border-dashed border-[#3478DB]/40 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h3 className="font-bold text-slate-900 text-sm">UTİS Excel-dən Kütləvi İmport</h3>
+                      <h3 className="font-bold text-[#172B4D] text-sm">UTİS Excel-dən Kütləvi İmport</h3>
                       <p className="text-xs text-slate-500">Sinif, UTİS kodu, Ad Soyad, Bölmə</p>
                     </div>
                     <div className="flex gap-2">
                       <button onClick={downloadSampleExcel} className="px-3 py-1.5 rounded-xl border bg-white text-xs font-semibold flex items-center gap-1.5"><Download className="w-3.5 h-3.5" /> Nümunə</button>
-                      <label className="px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
+                      <label className="px-3 py-1.5 rounded-xl bg-[#3478DB] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer">
                         <UploadCloud className="w-3.5 h-3.5" /> Excel Yüklə
                         <input type="file" accept=".xlsx,.xls,.csv" onChange={handleExcelUpload} className="hidden" />
                       </label>
                     </div>
                   </div>
 
-                  <div className="flex justify-between items-center">
-                    <h2 className="font-bold text-slate-900">Şagirdlər ({visibleStudents.length})</h2>
-                    <select value={studClassFilter} onChange={(e) => setStudClassFilter(e.target.value)} className="border rounded-xl px-2.5 py-1.5 text-xs bg-white">
-                      <option value="">Bütün siniflər</option>
-                      {allKnownClasses.map((c) => <option key={c} value={c}>{c}</option>)}
-                    </select>
+                  <div className="flex flex-wrap justify-between items-center gap-2">
+                    <h2 className="font-bold text-[#172B4D]">Şagirdlər ({filteredStudentsList.length} / {visibleStudents.length})</h2>
+                    <div className="flex flex-wrap gap-2">
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                        <input
+                          value={studSearch}
+                          onChange={(e) => setStudSearch(e.target.value)}
+                          placeholder="Ad və ya UTİS axtar..."
+                          className="border rounded-xl pl-8 pr-2.5 py-1.5 text-xs bg-white w-44"
+                        />
+                      </div>
+                      <select value={studClassFilter} onChange={(e) => setStudClassFilter(e.target.value)} className="border rounded-xl px-2.5 py-1.5 text-xs bg-white">
+                        <option value="">Bütün siniflər</option>
+                        {allKnownClasses.map((c) => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                    </div>
                   </div>
-                  <form onSubmit={saveStudent} className="grid grid-cols-2 sm:grid-cols-5 gap-2 bg-slate-50 p-3 rounded-xl border">
+                  <form onSubmit={saveStudent} className="grid grid-cols-2 sm:grid-cols-5 gap-2 bg-[#F4F7FB] p-3 rounded-xl border border-slate-200/70">
                     <input required value={studUtis} onChange={(e) => setStudUtis(e.target.value)} placeholder="UTİS kodu" className="border rounded-xl px-2.5 py-2 text-xs bg-white" />
                     <input required value={studName} onChange={(e) => setStudName(e.target.value)} placeholder="Ad Soyad" className="border rounded-xl px-2.5 py-2 text-xs bg-white sm:col-span-2" />
                     <input required value={studClass} onChange={(e) => setStudClass(e.target.value)} placeholder="Sinif (5a)" className="border rounded-xl px-2.5 py-2 text-xs bg-white" />
-                    <button type="submit" className="px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold">{studFormId ? 'Yenilə' : 'Əlavə et'}</button>
+                    <button type="submit" className="px-3 py-2 rounded-xl bg-[#159B75] text-white text-xs font-bold">{studFormId ? 'Yenilə' : 'Əlavə et'}</button>
                   </form>
                   <div className="overflow-x-auto max-h-96">
                     <table className="w-full text-left text-xs">
                       <thead>
-                        <tr className="bg-slate-50 border-b text-slate-600 uppercase">
+                        <tr className="bg-[#F4F7FB] border-b text-slate-600 uppercase">
                           <th className="py-2 px-3">Sinif</th>
                           <th className="py-2 px-3">UTİS</th>
                           <th className="py-2 px-3">Ad Soyad</th>
@@ -722,14 +899,14 @@ export default function DedicatedAdminPanel() {
                         </tr>
                       </thead>
                       <tbody className="divide-y">
-                        {visibleStudents.filter((s) => !studClassFilter || s.class_name === studClassFilter).map((s) => (
-                          <tr key={s.id}>
-                            <td className="py-2 px-3 font-bold">{s.class_name}</td>
+                        {filteredStudentsList.map((s) => (
+                          <tr key={s.id} className="hover:bg-[#F4F7FB]/60">
+                            <td className="py-2 px-3 font-bold text-[#172B4D]">{s.class_name}</td>
                             <td className="py-2 px-3 font-mono">{s.utis_code}</td>
                             <td className="py-2 px-3 font-medium">{s.full_name}</td>
                             <td className="py-2 px-3 text-right space-x-2">
-                              <button onClick={() => { setStudFormId(s.id); setStudUtis(s.utis_code); setStudName(s.full_name); setStudClass(s.class_name); }} className="text-indigo-600 hover:underline">Redaktə</button>
-                              <button onClick={() => deleteStudent(s.id)} className="text-rose-600 hover:underline">Sil</button>
+                              <button onClick={() => { setStudFormId(s.id); setStudUtis(s.utis_code); setStudName(s.full_name); setStudClass(s.class_name); }} className="text-[#3478DB] hover:underline font-semibold">Redaktə</button>
+                              <button onClick={() => deleteStudent(s.id)} className="text-rose-600 hover:underline font-semibold">Sil</button>
                             </td>
                           </tr>
                         ))}
@@ -743,69 +920,87 @@ export default function DedicatedAdminPanel() {
 
           {/* TAB: LOCKS */}
           {tab === 'locks' && (
-            <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto shadow-sm">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="bg-slate-50 border-b text-xs text-slate-600 uppercase">
-                    <th className="py-3 px-4">Müəllim</th>
-                    <th className="py-3 px-4">Fənn / Sinif</th>
-                    <th className="py-3 px-4">Qiymətləndirmə</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4 text-right">Kilidi Aç</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {visibleSubmissions.map((s) => {
-                    const untilMs = s.unlocked_until ? new Date(s.unlocked_until).getTime() : 0;
-                    const locked = s.confirmed_at && nowMs > untilMs;
-                    return (
-                      <tr key={s.id}>
-                        <td className="py-3 px-4 font-medium">{s.profiles?.full_name}</td>
-                        <td className="py-3 px-4">{s.subject} • <strong>{s.class_name}</strong></td>
-                        <td className="py-3 px-4">[{s.ksq_periods?.eval_type || 'KSQ'}] {s.ksq_periods?.title}</td>
-                        <td className="py-3 px-4">
-                          {locked
-                            ? <span className="px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 text-xs font-semibold">Kilidli</span>
-                            : <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 text-xs font-semibold">Açıq ({formatDuration(untilMs - nowMs)})</span>}
-                        </td>
-                        <td className="py-3 px-4 text-right flex justify-end gap-2">
-                          <select value={unlockHours[s.id] || 24} onChange={(e) => setUnlockHours({ ...unlockHours, [s.id]: e.target.value })} className="border rounded-lg px-2 py-1 text-xs">
-                            <option value="1">1 saat</option>
-                            <option value="6">6 saat</option>
-                            <option value="24">24 saat</option>
-                            <option value="48">48 saat</option>
-                          </select>
-                          <button onClick={() => unlockSubmission(s.id)} className="px-3 py-1 rounded-lg bg-amber-600 text-white text-xs font-semibold">Aç</button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+            <div className="space-y-4">
+              <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    value={lockSearch}
+                    onChange={(e) => setLockSearch(e.target.value)}
+                    placeholder="Müəllim, fənn və ya sinif axtar..."
+                    className="w-full border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-xs bg-[#F4F7FB]/60"
+                  />
+                </div>
+                <select value={lockStatusFilter} onChange={(e) => setLockStatusFilter(e.target.value)} className="border border-slate-200 rounded-xl px-3 py-2 text-xs bg-white font-semibold">
+                  <option value="ALL">Bütün statuslar ({visibleSubmissions.length})</option>
+                  <option value="LOCKED">Yalnız kilidlilər ({lockedSubCount})</option>
+                  <option value="OPEN">Açıq olanlar</option>
+                </select>
+              </div>
+              <div className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto shadow-sm">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="bg-[#F4F7FB] border-b text-xs text-slate-600 uppercase">
+                      <th className="py-3 px-4">Müəllim</th>
+                      <th className="py-3 px-4">Fənn / Sinif</th>
+                      <th className="py-3 px-4">Qiymətləndirmə</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4 text-right">Kilidi Aç</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {filteredLocks.length ? filteredLocks.map((s) => {
+                      const untilMs = s.unlocked_until ? new Date(s.unlocked_until).getTime() : 0;
+                      const locked = s.confirmed_at && nowMs > untilMs;
+                      return (
+                        <tr key={s.id} className="hover:bg-[#F4F7FB]/50">
+                          <td className="py-3 px-4 font-semibold text-[#172B4D]">{s.profiles?.full_name}</td>
+                          <td className="py-3 px-4">{s.subject} • <strong>{s.class_name}</strong></td>
+                          <td className="py-3 px-4">[{s.ksq_periods?.eval_type || 'KSQ'}] {s.ksq_periods?.title}</td>
+                          <td className="py-3 px-4">
+                            {locked
+                              ? <span className="px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 text-xs font-semibold">Kilidli</span>
+                              : <span className="px-2.5 py-1 rounded-full bg-[#159B75]/15 text-[#159B75] text-xs font-semibold">Açıq ({formatDuration(untilMs - nowMs)})</span>}
+                          </td>
+                          <td className="py-3 px-4 text-right flex justify-end gap-2">
+                            <select value={unlockHours[s.id] || 24} onChange={(e) => setUnlockHours({ ...unlockHours, [s.id]: e.target.value })} className="border rounded-lg px-2 py-1 text-xs">
+                              <option value="1">1 saat</option>
+                              <option value="6">6 saat</option>
+                              <option value="24">24 saat</option>
+                              <option value="48">48 saat</option>
+                            </select>
+                            <button onClick={() => unlockSubmission(s.id)} className="px-3 py-1 rounded-lg bg-[#3478DB] hover:bg-[#172B4D] text-white text-xs font-bold transition">Aç</button>
+                          </td>
+                        </tr>
+                      );
+                    }) : <tr><td colSpan="5" className="py-8 text-center text-slate-400">Uyğun qeyd tapılmadı.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 
           {/* TAB: MESSAGES */}
           {tab === 'messages' && (
-            <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 shadow-sm">
-              <h2 className="font-bold text-slate-900">Müəllimlərdən Gələn Bildiriş və Problemlər</h2>
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-4 shadow-sm">
+              <h2 className="font-bold text-[#172B4D]">Müəllimlərdən Gələn Bildiriş və Problemlər</h2>
               <div className="space-y-3">
                 {visibleMessages.length ? visibleMessages.map((m) => (
-                  <div key={m.id} className="p-4 rounded-2xl border bg-slate-50/50 space-y-2">
+                  <div key={m.id} className="p-4 rounded-2xl border border-slate-200 bg-[#F4F7FB]/50 space-y-2">
                     <div className="flex flex-wrap justify-between gap-2">
                       <div>
-                        <span className="font-bold text-sm">{m.title}</span>
+                        <span className="font-bold text-sm text-[#172B4D]">{m.title}</span>
                         <span className="ml-2 text-xs text-slate-500">— {m.profiles?.full_name} ({m.profiles?.phone || '—'})</span>
                       </div>
-                      <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${m.status === 'resolved' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>
+                      <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${m.status === 'resolved' ? 'bg-[#159B75]/15 text-[#159B75]' : 'bg-amber-100 text-amber-800'}`}>
                         {m.status === 'resolved' ? 'Həll edildi' : 'Gözləyir'}
                       </span>
                     </div>
                     <p className="text-sm text-slate-700">{m.message}</p>
-                    {m.admin_reply && <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-800 text-xs"><strong>Cavab:</strong> {m.admin_reply}</div>}
+                    {m.admin_reply && <div className="p-2.5 rounded-xl bg-[#EAF2FF] text-[#172B4D] text-xs"><strong>Cavab:</strong> {m.admin_reply}</div>}
                     <div className="flex gap-2">
                       <input value={replyMap[m.id] || ''} onChange={(e) => setReplyMap({ ...replyMap, [m.id]: e.target.value })} placeholder="Cavab yazın..." className="flex-1 border rounded-xl px-3 py-1.5 text-xs bg-white" />
-                      <button onClick={() => replyMessage(m.id)} className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5" /> Cavabla</button>
+                      <button onClick={() => replyMessage(m.id)} className="px-3.5 py-1.5 rounded-xl bg-[#159B75] text-white text-xs font-bold flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5" /> Cavabla</button>
                     </div>
                   </div>
                 )) : <p className="text-sm text-slate-400">Hələ mesaj yoxdur.</p>}
@@ -816,38 +1011,50 @@ export default function DedicatedAdminPanel() {
           {/* TAB: KSQ & SUBJECTS */}
           {tab === 'ksq' && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 shadow-sm">
+              <div className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-4 shadow-sm">
                 <div>
-                  <h3 className="font-bold text-slate-900">BSQ Aktivləşdirmə (Yalnız Rəhbərlik)</h3>
+                  <h3 className="font-bold text-[#172B4D]">BSQ Aktivləşdirmə (Yalnız Rəhbərlik)</h3>
                   <p className="text-xs text-slate-500">BSQ tarixini yalnız məktəb rəhbərliyi əlavə edib aktiv edir; KSQ tarixlərini müəllimlər özləri daxil edir.</p>
                 </div>
-                <form onSubmit={addBsqPeriod} className="grid grid-cols-1 sm:grid-cols-4 gap-2 bg-amber-50/60 p-3 rounded-xl border border-amber-200">
+                <form onSubmit={addBsqPeriod} className="grid grid-cols-1 sm:grid-cols-4 gap-2 bg-[#EAF2FF]/60 p-3 rounded-xl border border-[#3478DB]/25">
                   <input required value={bsqTitle} onChange={(e) => setBsqTitle(e.target.value)} placeholder="BSQ-1" className="border rounded-xl px-2.5 py-2 text-xs bg-white" />
                   <input required type="date" value={bsqDate} onChange={(e) => setBsqDate(e.target.value)} className="border rounded-xl px-2.5 py-2 text-xs bg-white" />
                   <select value={bsqSem} onChange={(e) => setBsqSem(e.target.value)} className="border rounded-xl px-2.5 py-2 text-xs bg-white">
                     <option value="1">1-ci yarımil</option>
                     <option value="2">2-ci yarımil</option>
                   </select>
-                  <button type="submit" className="px-3 py-2 rounded-xl bg-amber-600 text-white text-xs font-semibold">BSQ Aktiv Et</button>
+                  <button type="submit" className="px-3 py-2 rounded-xl bg-[#3478DB] text-white text-xs font-bold">BSQ Aktiv Et</button>
                 </form>
-                <h4 className="font-bold text-slate-800 text-xs uppercase pt-2">Mövcud KSQ və BSQ Tarixləri</h4>
-                <div className="divide-y">
+                <h4 className="font-bold text-slate-800 text-xs uppercase pt-2">Mövcud KSQ və BSQ Tarixləri ({ksqPeriods.length})</h4>
+                <div className="divide-y max-h-80 overflow-y-auto">
                   {filterBySchool(ksqPeriods).map((k) => (
-                    <div key={k.id} className="py-2.5 flex justify-between text-sm">
+                    <div key={k.id} className="py-2.5 flex justify-between items-center text-sm gap-2">
                       <span><strong>[{k.eval_type || 'KSQ'}] {k.title}</strong> ({k.semester || 1}-ci yarımil)</span>
-                      <span className="text-slate-500 font-mono text-xs">{k.ksq_date}</span>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span className="text-slate-500 font-mono text-xs">{k.ksq_date}</span>
+                        <button onClick={() => deleteKsqPeriod(k.id)} className="text-rose-500 hover:text-rose-700" title="Sil">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
               </div>
-              <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 shadow-sm">
-                <h3 className="font-bold">Fənlər ({subjects.length})</h3>
+              <div className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-4 shadow-sm">
+                <h3 className="font-bold text-[#172B4D] flex items-center gap-2"><BookOpen className="w-4 h-4 text-[#3478DB]" /> Fənlər ({subjects.length})</h3>
                 <form onSubmit={addSubject} className="flex gap-2">
-                  <input required value={newSubjectName} onChange={(e) => setNewSubjectName(e.target.value)} placeholder="Yeni fənn" className="border rounded-xl px-3 py-2 text-sm flex-1" />
-                  <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold">Əlavə et</button>
+                  <input required value={newSubjectName} onChange={(e) => setNewSubjectName(e.target.value)} placeholder="Yeni fənn adı" className="border rounded-xl px-3 py-2 text-sm flex-1" />
+                  <button type="submit" className="px-4 py-2 rounded-xl bg-[#159B75] text-white text-sm font-bold">Əlavə et</button>
                 </form>
                 <div className="flex flex-wrap gap-2">
-                  {subjects.map((s) => <span key={s.id} className="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-semibold">{s.name}</span>)}
+                  {subjects.map((s) => (
+                    <span key={s.id} className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EAF2FF] text-[#172B4D] text-xs font-semibold border border-[#3478DB]/20">
+                      {s.name}
+                      <button onClick={() => deleteSubject(s.id)} className="text-slate-400 hover:text-rose-600" title="Sil">
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
                 </div>
               </div>
             </div>
@@ -855,10 +1062,10 @@ export default function DedicatedAdminPanel() {
 
           {/* TAB: AUDIT */}
           {tab === 'audit' && (
-            <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto shadow-sm">
+            <div className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto shadow-sm">
               <table className="w-full text-left text-sm">
                 <thead>
-                  <tr className="bg-slate-50 border-b text-xs text-slate-600 uppercase">
+                  <tr className="bg-[#F4F7FB] border-b text-xs text-slate-600 uppercase">
                     <th className="py-3 px-4">Tarix</th>
                     <th className="py-3 px-4">Dəyişən</th>
                     <th className="py-3 px-4">Şagird</th>
@@ -867,15 +1074,15 @@ export default function DedicatedAdminPanel() {
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {filterBySchool(auditLogs).map((l) => (
-                    <tr key={l.id}>
+                  {filterBySchool(auditLogs).length ? filterBySchool(auditLogs).map((l) => (
+                    <tr key={l.id} className="hover:bg-[#F4F7FB]/50">
                       <td className="py-2.5 px-4 text-xs text-slate-500">{new Date(l.created_at).toLocaleString('az-AZ')}</td>
-                      <td className="py-2.5 px-4 font-medium">{l.profiles?.full_name || '—'}</td>
+                      <td className="py-2.5 px-4 font-medium text-[#172B4D]">{l.profiles?.full_name || '—'}</td>
                       <td className="py-2.5 px-4">{l.students?.full_name} ({l.students?.class_name})</td>
                       <td className="py-2.5 px-4 font-mono text-xs">{l.old_score ?? '—'} → <strong>{l.new_score ?? 'Qaib'}</strong></td>
                       <td className="py-2.5 px-4 text-xs text-slate-500">{l.note}</td>
                     </tr>
-                  ))}
+                  )) : <tr><td colSpan="5" className="py-8 text-center text-slate-400">Hələ dəyişiklik tarixçəsi yoxdur.</td></tr>}
                 </tbody>
               </table>
             </div>
@@ -883,39 +1090,59 @@ export default function DedicatedAdminPanel() {
 
           {/* TAB: USERS */}
           {tab === 'users' && (
-            <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto shadow-sm">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="bg-slate-50 border-b text-xs text-slate-600 uppercase">
-                    <th className="py-3 px-4">Ad Soyad</th>
-                    <th className="py-3 px-4">Mobil</th>
-                    <th className="py-3 px-4">Rol</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {visibleProfiles.map((p) => (
-                    <tr key={p.id}>
-                      <td className="py-3 px-4 font-medium">{p.full_name}<div className="text-xs text-slate-400">{p.email}</div></td>
-                      <td className="py-3 px-4 text-xs">{p.phone || '—'}</td>
-                      <td className="py-3 px-4">
-                        <select value={p.role} disabled={!isSuper && profile?.role !== 'director'} onChange={(e) => updateUserRole(p.id, e.target.value)} className="border rounded-lg px-2 py-1 text-xs">
-                          <option value="teacher">Müəllim</option>
-                          <option value="deputy">Müavin</option>
-                          <option value="director">Direktor</option>
-                          {isSuper && <option value="administrator">Rəhbər</option>}
-                        </select>
-                      </td>
+            <div className="space-y-4">
+              <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    value={userSearch}
+                    onChange={(e) => setUserSearch(e.target.value)}
+                    placeholder="Ad, soyad və ya e-poçt axtar..."
+                    className="w-full border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-xs bg-[#F4F7FB]/60"
+                  />
+                </div>
+                <select value={userRoleFilter} onChange={(e) => setUserRoleFilter(e.target.value)} className="border border-slate-200 rounded-xl px-3 py-2 text-xs bg-white font-semibold">
+                  <option value="ALL">Bütün rollar ({visibleProfiles.length})</option>
+                  <option value="teacher">Müəllimlər</option>
+                  <option value="deputy">Müavinlər</option>
+                  <option value="director">Direktor</option>
+                  <option value="administrator">Rəhbər</option>
+                </select>
+              </div>
+              <div className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto shadow-sm">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="bg-[#F4F7FB] border-b text-xs text-slate-600 uppercase">
+                      <th className="py-3 px-4">Ad Soyad</th>
+                      <th className="py-3 px-4">Mobil</th>
+                      <th className="py-3 px-4">Rol</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y">
+                    {filteredUsers.map((p) => (
+                      <tr key={p.id} className="hover:bg-[#F4F7FB]/50">
+                        <td className="py-3 px-4 font-semibold text-[#172B4D]">{p.full_name}<div className="text-xs font-normal text-slate-400">{p.email}</div></td>
+                        <td className="py-3 px-4 text-xs">{p.phone || '—'}</td>
+                        <td className="py-3 px-4">
+                          <select value={p.role} disabled={!isSuper && profile?.role !== 'director'} onChange={(e) => updateUserRole(p.id, e.target.value)} className="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold bg-white">
+                            <option value="teacher">Müəllim</option>
+                            <option value="deputy">Müavin</option>
+                            <option value="director">Direktor</option>
+                            {isSuper && <option value="administrator">Rəhbər</option>}
+                          </select>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 
           {/* TAB: SERVICES */}
           {tab === 'services' && (
             <div className="space-y-5">
-              <form onSubmit={addService} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm grid grid-cols-1 sm:grid-cols-5 gap-3">
+              <form onSubmit={addService} className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm grid grid-cols-1 sm:grid-cols-5 gap-3">
                 <input required value={svcTitle} onChange={(e) => setSvcTitle(e.target.value)} placeholder="Xidmət adı" className="border rounded-xl px-3 py-2 text-sm" />
                 <input value={svcDesc} onChange={(e) => setSvcDesc(e.target.value)} placeholder="Qısa təsvir" className="border rounded-xl px-3 py-2 text-sm" />
                 <input value={svcUrl} onChange={(e) => setSvcUrl(e.target.value)} placeholder="Link (istəyə bağlı)" className="border rounded-xl px-3 py-2 text-sm" />
@@ -923,19 +1150,19 @@ export default function DedicatedAdminPanel() {
                   <option value="all">Hamıya görünsün</option>
                   <option value="admin_only">Yalnız Rəhbər/Admin</option>
                 </select>
-                <button type="submit" className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold flex items-center justify-center gap-1.5"><Plus className="w-4 h-4" /> Əlavə Et</button>
+                <button type="submit" className="px-4 py-2 rounded-xl bg-[#159B75] text-white text-sm font-bold flex items-center justify-center gap-1.5"><Plus className="w-4 h-4" /> Əlavə Et</button>
               </form>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {servicesList.map((sv) => (
-                  <div key={sv.id} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between gap-3">
+                  <div key={sv.id} className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm flex flex-col justify-between gap-3">
                     <div>
-                      <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700">{sv.visibility === 'admin_only' ? 'Yalnız Admin' : 'Hamıya açıq'}</span>
-                      <h3 className="font-bold text-slate-900 mt-2">{sv.title}</h3>
+                      <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#EAF2FF] text-[#3478DB]">{sv.visibility === 'admin_only' ? 'Yalnız Admin' : 'Hamıya açıq'}</span>
+                      <h3 className="font-bold text-[#172B4D] mt-2">{sv.title}</h3>
                       <p className="text-xs text-slate-500 mt-1">{sv.description}</p>
                     </div>
                     <div className="flex justify-between pt-2 border-t text-xs">
-                      {sv.url ? <a href={sv.url} target="_blank" rel="noreferrer" className="text-indigo-600 font-semibold flex items-center gap-1">Keçid <ExternalLink className="w-3.5 h-3.5" /></a> : <span className="text-slate-400">Daxili</span>}
-                      <button onClick={() => deleteService(sv.id)} className="text-rose-600 font-medium">Sil</button>
+                      {sv.url ? <a href={sv.url} target="_blank" rel="noreferrer" className="text-[#3478DB] font-semibold flex items-center gap-1">Keçid <ExternalLink className="w-3.5 h-3.5" /></a> : <span className="text-slate-400">Daxili</span>}
+                      <button onClick={() => deleteService(sv.id)} className="text-rose-600 font-semibold">Sil</button>
                     </div>
                   </div>
                 ))}
@@ -945,28 +1172,64 @@ export default function DedicatedAdminPanel() {
 
           {/* TAB: SETTINGS */}
           {tab === 'settings' && isSuper && (
-            <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 shadow-sm max-w-3xl">
-              <h2 className="text-lg font-bold text-slate-900">Giriş Ekranı və Menyu Ayarları</h2>
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-5 shadow-sm max-w-3xl">
+              <div>
+                <h2 className="text-lg font-bold text-[#172B4D]">Giriş Ekranı və Menyu Ayarları</h2>
+                <p className="text-xs text-slate-500">Giriş səhifəsindəki başlıqları və sol menyu adlarını buradan idarə edə bilərsiniz.</p>
+              </div>
               <form onSubmit={saveSiteSettings} className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <input value={siteSettings.hero_badge} onChange={(e) => setSiteSettings({ ...siteSettings, hero_badge: e.target.value })} placeholder="Üst Nişan" className="border rounded-xl px-3 py-2 text-sm" />
-                  <input value={siteSettings.hero_title_1} onChange={(e) => setSiteSettings({ ...siteSettings, hero_title_1: e.target.value })} placeholder="Şüar 1" className="border rounded-xl px-3 py-2 text-sm" />
-                  <input value={siteSettings.hero_title_2} onChange={(e) => setSiteSettings({ ...siteSettings, hero_title_2: e.target.value })} placeholder="Şüar 2" className="border rounded-xl px-3 py-2 text-sm" />
-                  <div className="grid grid-cols-3 gap-2">
-                    <input value={siteSettings.card1_title} onChange={(e) => setSiteSettings({ ...siteSettings, card1_title: e.target.value })} className="border rounded-xl px-2 py-2 text-xs" />
-                    <input value={siteSettings.card2_title} onChange={(e) => setSiteSettings({ ...siteSettings, card2_title: e.target.value })} className="border rounded-xl px-2 py-2 text-xs" />
-                    <input value={siteSettings.card3_title} onChange={(e) => setSiteSettings({ ...siteSettings, card3_title: e.target.value })} className="border rounded-xl px-2 py-2 text-xs" />
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Üst Nişan</label>
+                    <input value={siteSettings.hero_badge} onChange={(e) => setSiteSettings({ ...siteSettings, hero_badge: e.target.value })} className="w-full border rounded-xl px-3 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Şüar (1-ci sətir)</label>
+                    <input value={siteSettings.hero_title_1} onChange={(e) => setSiteSettings({ ...siteSettings, hero_title_1: e.target.value })} className="w-full border rounded-xl px-3 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">Şüar (2-ci sətir - yaşıl)</label>
+                    <input value={siteSettings.hero_title_2} onChange={(e) => setSiteSettings({ ...siteSettings, hero_title_2: e.target.value })} className="w-full border rounded-xl px-3 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1">3 Üstünlük Kartı</label>
+                    <div className="grid grid-cols-3 gap-2">
+                      <input value={siteSettings.card1_title} onChange={(e) => setSiteSettings({ ...siteSettings, card1_title: e.target.value })} className="border rounded-xl px-2 py-2 text-xs" />
+                      <input value={siteSettings.card2_title} onChange={(e) => setSiteSettings({ ...siteSettings, card2_title: e.target.value })} className="border rounded-xl px-2 py-2 text-xs" />
+                      <input value={siteSettings.card3_title} onChange={(e) => setSiteSettings({ ...siteSettings, card3_title: e.target.value })} className="border rounded-xl px-2 py-2 text-xs" />
+                    </div>
                   </div>
                 </div>
-                <textarea rows={2} value={siteSettings.hero_subtitle} onChange={(e) => setSiteSettings({ ...siteSettings, hero_subtitle: e.target.value })} className="w-full border rounded-xl px-3 py-2 text-sm" />
-                <div className="pt-3 border-t grid grid-cols-2 sm:grid-cols-5 gap-3">
-                  <input value={siteSettings.menu_stats} onChange={(e) => setSiteSettings({ ...siteSettings, menu_stats: e.target.value })} className="border rounded-xl px-2.5 py-2 text-xs" />
-                  <input value={siteSettings.menu_my_info} onChange={(e) => setSiteSettings({ ...siteSettings, menu_my_info: e.target.value })} className="border rounded-xl px-2.5 py-2 text-xs" />
-                  <input value={siteSettings.menu_ksq} onChange={(e) => setSiteSettings({ ...siteSettings, menu_ksq: e.target.value })} className="border rounded-xl px-2.5 py-2 text-xs" />
-                  <input value={siteSettings.menu_services} onChange={(e) => setSiteSettings({ ...siteSettings, menu_services: e.target.value })} className="border rounded-xl px-2.5 py-2 text-xs" />
-                  <input value={siteSettings.menu_admin} onChange={(e) => setSiteSettings({ ...siteSettings, menu_admin: e.target.value })} className="border rounded-xl px-2.5 py-2 text-xs" />
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Giriş Alt Açıqlaması</label>
+                  <textarea rows={2} value={siteSettings.hero_subtitle} onChange={(e) => setSiteSettings({ ...siteSettings, hero_subtitle: e.target.value })} className="w-full border rounded-xl px-3 py-2 text-sm" />
                 </div>
-                <button type="submit" className="px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold">Yadda Saxla</button>
+                <div className="pt-3 border-t">
+                  <p className="text-xs font-bold text-[#172B4D] mb-2">Menyu Adları</p>
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                    <div>
+                      <label className="block text-[11px] text-slate-500 mb-1">Statistika</label>
+                      <input value={siteSettings.menu_stats} onChange={(e) => setSiteSettings({ ...siteSettings, menu_stats: e.target.value })} className="w-full border rounded-xl px-2.5 py-2 text-xs" />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-500 mb-1">Məlumatlarım</label>
+                      <input value={siteSettings.menu_my_info} onChange={(e) => setSiteSettings({ ...siteSettings, menu_my_info: e.target.value })} className="w-full border rounded-xl px-2.5 py-2 text-xs" />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-500 mb-1">KSQ</label>
+                      <input value={siteSettings.menu_ksq} onChange={(e) => setSiteSettings({ ...siteSettings, menu_ksq: e.target.value })} className="w-full border rounded-xl px-2.5 py-2 text-xs" />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-500 mb-1">Xidmətlər</label>
+                      <input value={siteSettings.menu_services} onChange={(e) => setSiteSettings({ ...siteSettings, menu_services: e.target.value })} className="w-full border rounded-xl px-2.5 py-2 text-xs" />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-500 mb-1">Admin Panel</label>
+                      <input value={siteSettings.menu_admin} onChange={(e) => setSiteSettings({ ...siteSettings, menu_admin: e.target.value })} className="w-full border rounded-xl px-2.5 py-2 text-xs" />
+                    </div>
+                  </div>
+                </div>
+                <button type="submit" className="px-5 py-2.5 rounded-xl bg-[#3478DB] hover:bg-[#172B4D] text-white text-sm font-bold transition">Yadda Saxla</button>
               </form>
             </div>
           )}
@@ -975,11 +1238,11 @@ export default function DedicatedAdminPanel() {
           {showResultsModal && (() => {
             const { matchingScores } = getModalResults();
             return (
-              <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="fixed inset-0 z-50 bg-[#172B4D]/60 backdrop-blur-sm flex items-center justify-center p-4">
                 <div className="bg-white rounded-3xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl border overflow-hidden">
-                  <div className="no-print p-5 border-b flex items-center justify-between bg-slate-50">
+                  <div className="no-print p-5 border-b flex items-center justify-between bg-[#F4F7FB]">
                     <div>
-                      <h3 className="font-bold text-slate-900">{resClass} sinfi — KSQ / BSQ Nəticələri</h3>
+                      <h3 className="font-bold text-[#172B4D]">{resClass} sinfi — KSQ / BSQ Nəticələri</h3>
                       <p className="text-xs text-slate-500">Excel, Çap və WhatsApp paylaşımı</p>
                     </div>
                     <button onClick={() => setShowResultsModal(false)} className="p-2 rounded-xl hover:bg-slate-200"><X className="w-5 h-5" /></button>
@@ -999,15 +1262,15 @@ export default function DedicatedAdminPanel() {
                       </select>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      <button onClick={exportClassResultsExcel} className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold flex items-center gap-1.5"><Download className="w-3.5 h-3.5" /> Excel</button>
+                      <button onClick={exportClassResultsExcel} className="px-3 py-1.5 rounded-xl bg-[#159B75] text-white text-xs font-bold flex items-center gap-1.5"><Download className="w-3.5 h-3.5" /> Excel</button>
                       <button onClick={() => window.print()} className="px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5"><Printer className="w-3.5 h-3.5" /> Çap Et</button>
-                      <button onClick={shareClassResultsWhatsApp} className="px-3 py-1.5 rounded-xl bg-green-600 text-white text-xs font-semibold flex items-center gap-1.5"><Share2 className="w-3.5 h-3.5" /> WhatsApp</button>
+                      <button onClick={shareClassResultsWhatsApp} className="px-3 py-1.5 rounded-xl bg-green-600 text-white text-xs font-bold flex items-center gap-1.5"><Share2 className="w-3.5 h-3.5" /> WhatsApp</button>
                     </div>
                   </div>
                   <div className="flex-1 overflow-y-auto p-5">
                     <table className="w-full text-left text-sm">
                       <thead>
-                        <tr className="bg-slate-50 border-b text-xs text-slate-600 uppercase">
+                        <tr className="bg-[#F4F7FB] border-b text-xs text-slate-600 uppercase">
                           <th className="py-2 px-3">№</th>
                           <th className="py-2 px-3">Şagird</th>
                           <th className="py-2 px-3">Fənn</th>
