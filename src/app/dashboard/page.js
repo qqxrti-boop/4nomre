@@ -197,7 +197,7 @@ export default function TeacherDashboard() {
       supabase.from('ksq_submissions').select('*, ksq_periods(title, ksq_date, eval_type, semester)').eq('teacher_id', profObj.id).order('confirmed_at', { ascending: false }),
       supabase.from('ksq_scores').select('*, students(full_name, class_name), ksq_submissions!inner(teacher_id, subject, class_name, ksq_period_id, confirmed_at, unlocked_until, ksq_periods(title, ksq_date, eval_type, semester))').eq('ksq_submissions.teacher_id', profObj.id),
       supabase.from('development_plans').select('*').eq('school_id', sid).order('created_at', { ascending: false }),
-      supabase.from('lesson_observations').select('*, observer:profiles!lesson_observations_observer_id_fkey(full_name)').eq('teacher_id', profObj.id).order('observed_date', { ascending: false }),
+      supabase.from('lesson_observations').select('*, observer:profiles!lesson_observations_observer_id_fkey(full_name)').eq('teacher_id', profObj.id).order('observation_date', { ascending: false }),
       supabase.from('successful_practices').select('*').eq('author_id', profObj.id).order('created_at', { ascending: false }),
       supabase.from('notifications').select('*').eq('school_id', sid).order('created_at', { ascending: false }).limit(50),
       supabase.from('support_messages').select('*').eq('sender_id', profObj.id).order('created_at', { ascending: false }),
@@ -1145,7 +1145,7 @@ export default function TeacherDashboard() {
                   <div key={o.id} className="bg-white p-4 rounded-2xl border border-slate-200 space-y-1">
                     <div className="flex justify-between text-xs font-bold">
                       <span>{o.class_name} • {o.subject}</span>
-                      <span className="text-[#3478DB]">{o.rating}/5 • {o.observed_date}</span>
+                      <span className="text-[#3478DB]">{o.rating}/5 • {o.observation_date}</span>
                     </div>
                     {o.recommendations && <p className="text-xs text-slate-700"><strong>Tövsiyə:</strong> {o.recommendations}</p>}
                   </div>

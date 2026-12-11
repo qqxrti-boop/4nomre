@@ -79,10 +79,10 @@ export default function DeputyPage() {
     lesson_topic: '',
     learning_outcome: '',
     presented_criteria: '',
-    observed_date: new Date().toISOString().split('T')[0],
+    observation_date: new Date().toISOString().split('T')[0],
     rating: 4,
     strengths: '',
-    areas_to_improve: '',
+    needs: '',
     recommendations: '',
     discussion_note: '',
     follow_up_date: '',
@@ -186,7 +186,7 @@ export default function DeputyPage() {
       supabase.from('ksq_submissions').select('*, profiles(full_name), ksq_periods(title, ksq_date, eval_type, semester)').eq('school_id', sid).order('confirmed_at', { ascending: false }),
       supabase.from('ksq_scores').select('*, students(full_name, class_name), ksq_submissions!inner(school_id, subject, class_name, teacher_id, confirmed_at, unlocked_until, ksq_period_id, ksq_periods(title, ksq_date, eval_type, semester))').eq('ksq_submissions.school_id', sid),
       supabase.from('development_plans').select('*').eq('school_id', sid).order('created_at', { ascending: false }),
-      supabase.from('lesson_observations').select('*, teacher:profiles!lesson_observations_teacher_id_fkey(full_name), observer:profiles!lesson_observations_observer_id_fkey(full_name)').eq('school_id', sid).order('observed_date', { ascending: false }),
+      supabase.from('lesson_observations').select('*, teacher:profiles!lesson_observations_teacher_id_fkey(full_name), observer:profiles!lesson_observations_observer_id_fkey(full_name)').eq('school_id', sid).order('observation_date', { ascending: false }),
       supabase.from('successful_practices').select('*, author:profiles!successful_practices_author_id_fkey(full_name)').eq('school_id', sid).order('created_at', { ascending: false }),
       supabase.from('notifications').select('*').eq('school_id', sid).order('created_at', { ascending: false }).limit(60),
     ]);
@@ -259,7 +259,7 @@ export default function DeputyPage() {
       class_name: obsForm.class_name,
       subject: obsForm.subject,
       lesson_topic: obsForm.lesson_topic,
-      observed_date: obsForm.observed_date,
+      observation_date: obsForm.observation_date,
       rating: Math.min(5, Math.max(1, avgLvl)),
       criteria_scores: {
         form_type: 'RUBRİK – MÜŞAHİDƏ FORMASI',
@@ -269,7 +269,7 @@ export default function DeputyPage() {
         criteria: obsForm.rubric_items,
       },
       strengths: obsForm.strengths,
-      areas_to_improve: obsForm.areas_to_improve,
+      needs: obsForm.needs,
       recommendations: obsForm.recommendations,
       follow_up_date: obsForm.follow_up_date || null,
     });
@@ -278,8 +278,8 @@ export default function DeputyPage() {
     setObsForm({
       teacher_id: '', class_name: '', subject: '', lesson_topic: '',
       learning_outcome: '', presented_criteria: '',
-      observed_date: new Date().toISOString().split('T')[0],
-      rating: 4, strengths: '', areas_to_improve: '', recommendations: '',
+      observation_date: new Date().toISOString().split('T')[0],
+      rating: 4, strengths: '', needs: '', recommendations: '',
       discussion_note: '', follow_up_date: '', rubric_items: emptyRubricItems(),
     });
     fetchAll();
@@ -302,7 +302,7 @@ export default function DeputyPage() {
       <head><meta charset='utf-8'><title>RUBRİK – MÜŞAHİDƏ FORMASI</title></head>
       <body style="font-family:Arial,sans-serif;font-size:12px;">
         <h2 style="text-align:center;">Dərs müşahidəsi və inkişaf istiqamətləri üzrə<br/>RUBRİK – MÜŞAHİDƏ FORMASI</h2>
-        <p><strong>Məktəb:</strong> ${school?.name || 'Quba 4 №-li məktəb-lisey'} | <strong>Tarix:</strong> ${obs.observed_date}</p>
+        <p><strong>Məktəb:</strong> ${school?.name || 'Quba 4 №-li məktəb-lisey'} | <strong>Tarix:</strong> ${obs.observation_date}</p>
         <p><strong>Müəllim:</strong> ${obs.teacher?.full_name || '—'} | <strong>Sinif:</strong> ${obs.class_name} | <strong>Fənn:</strong> ${obs.subject}</p>
         <p><strong>Müşahidəçi:</strong> ${obs.observer?.full_name || profile?.full_name || '—'}</p>
         <p><strong>Dərsin mövzusu:</strong> ${obs.lesson_topic || '—'}</p>
@@ -320,7 +320,7 @@ export default function DeputyPage() {
           <tbody>${rowsHtml}</tbody>
         </table>
         <p style="margin-top:12px;"><strong>Ümumi güclü tərəflər:</strong> ${obs.strengths || '—'}</p>
-        <p><strong>İnkişaf etdirilməsi tövsiyə olunan istiqamətlər:</strong> ${obs.areas_to_improve || '—'}</p>
+        <p><strong>İnkişaf etdirilməsi tövsiyə olunan istiqamətlər:</strong> ${obs.needs || '—'}</p>
         <p><strong>Növbəti müşahidə üçün əsas diqqət nöqtəsi:</strong> ${obs.recommendations || '—'}</p>
         ${cs.discussion_note ? `<p><strong>Müəllimlə müzakirə qeydi:</strong> ${cs.discussion_note}</p>` : ''}
         <p style="margin-top:24px;">Müəllimin imzası: ____________________ &nbsp;&nbsp;&nbsp; Tarix: ____________</p>
@@ -330,7 +330,7 @@ export default function DeputyPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `Ders_Musahidesi_${obs.class_name}_${obs.observed_date}.doc`;
+    a.download = `Ders_Musahidesi_${obs.class_name}_${obs.observation_date}.doc`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -417,7 +417,7 @@ export default function DeputyPage() {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(clsRows), 'Sinif Prioritetləri');
 
     const obsRows = scopedObservations.map((o) => ({
-      'Tarix': o.observed_date,
+      'Tarix': o.observation_date,
       'Müəllim': o.teacher?.full_name || '—',
       'Sinif': o.class_name,
       'Fənn': o.subject,
@@ -764,7 +764,7 @@ export default function DeputyPage() {
                   </div>
                   <div>
                     <label className="block text-xs font-semibold mb-1">Tarix</label>
-                    <input type="date" value={obsForm.observed_date} onChange={(e) => setObsForm({ ...obsForm, observed_date: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                    <input type="date" value={obsForm.observation_date} onChange={(e) => setObsForm({ ...obsForm, observation_date: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
                   </div>
                 </div>
 
@@ -850,7 +850,7 @@ export default function DeputyPage() {
                 {/* Yekun Rəy */}
                 <div className="grid md:grid-cols-2 gap-3">
                   <textarea rows={2} placeholder="Ümumi güclü tərəflər" value={obsForm.strengths} onChange={(e) => setObsForm({ ...obsForm, strengths: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-                  <textarea rows={2} placeholder="İnkişaf etdirilməsi tövsiyə olunan istiqamətlər" value={obsForm.areas_to_improve} onChange={(e) => setObsForm({ ...obsForm, areas_to_improve: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                  <textarea rows={2} placeholder="İnkişaf etdirilməsi tövsiyə olunan istiqamətlər" value={obsForm.needs} onChange={(e) => setObsForm({ ...obsForm, needs: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
                   <textarea rows={2} placeholder="Növbəti müşahidə üçün əsas diqqət nöqtəsi" value={obsForm.recommendations} onChange={(e) => setObsForm({ ...obsForm, recommendations: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
                   <div className="space-y-2">
                     <textarea rows={1} placeholder="Müəllimlə nəticələrin müzakirəsinə dair qeyd" value={obsForm.discussion_note} onChange={(e) => setObsForm({ ...obsForm, discussion_note: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
@@ -879,7 +879,7 @@ export default function DeputyPage() {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                           <div className="font-bold text-sm">{o.teacher?.full_name || 'Müəllim'} — {o.class_name} ({o.subject})</div>
-                          <div className="text-xs text-slate-500">{o.observed_date} {o.lesson_topic ? `• Mövzu: ${o.lesson_topic}` : ''} {critCount ? `• ${critCount} meyar` : ''}</div>
+                          <div className="text-xs text-slate-500">{o.observation_date} {o.lesson_topic ? `• Mövzu: ${o.lesson_topic}` : ''} {critCount ? `• ${critCount} meyar` : ''}</div>
                         </div>
                         <div className="flex items-center gap-2">
                           <button onClick={() => setSelectedObs(selectedObs?.id === o.id ? null : o)} className="px-3 py-1.5 rounded-lg bg-[#EAF2FF] text-[#3478DB] text-xs font-semibold">
@@ -905,7 +905,7 @@ export default function DeputyPage() {
                             </div>
                           )}
                           {o.strengths && <div className="text-emerald-700"><strong>Ümumi güclü tərəflər:</strong> {o.strengths}</div>}
-                          {o.areas_to_improve && <div className="text-amber-700"><strong>İnkişaf istiqamətləri:</strong> {o.areas_to_improve}</div>}
+                          {o.needs && <div className="text-amber-700"><strong>İnkişaf istiqamətləri:</strong> {o.needs}</div>}
                           {o.recommendations && <div className="text-slate-700"><strong>Növbəti diqqət nöqtəsi:</strong> {o.recommendations}</div>}
                         </div>
                       )}

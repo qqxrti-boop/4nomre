@@ -701,7 +701,7 @@ export default function DedicatedAdminPanel() {
 
           <div className="flex items-center gap-2 shrink-0">
             {isSuper && (
-              <div className="hidden xl:flex items-center gap-1 bg-white/10 px-2 py-1 rounded-xl border border-white/15">
+              <div className="hidden md:flex items-center gap-1 bg-white/10 px-2 py-1 rounded-xl border border-white/15">
                 <span className="text-[10px] font-bold text-[#EAF2FF]/75 px-1.5 flex items-center gap-1"><Eye className="w-3 h-3 text-[#4ADE80]" /> Baxış:</span>
                 <button onClick={() => enterViewAsMode('director', '/director')} className="px-2 py-1 rounded-lg text-[11px] font-semibold hover:bg-white/15 transition">Direktor</button>
                 <button onClick={() => enterViewAsMode('deputy', '/deputy')} className="px-2 py-1 rounded-lg text-[11px] font-semibold hover:bg-white/15 transition">Müavin</button>
@@ -727,6 +727,16 @@ export default function DedicatedAdminPanel() {
             </button>
           </div>
         </div>
+        {isSuper && (
+          <div className="md:hidden mt-2 pt-2 border-t border-white/10 flex items-center justify-between gap-1.5">
+            <span className="text-[11px] font-bold text-[#EAF2FF]/80 flex items-center gap-1 shrink-0"><Eye className="w-3.5 h-3.5 text-[#4ADE80]" /> Baxış:</span>
+            <div className="flex items-center gap-1.5 flex-1 justify-end">
+              <button onClick={() => enterViewAsMode('director', '/director')} className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold transition">Direktor</button>
+              <button onClick={() => enterViewAsMode('deputy', '/deputy')} className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold transition">Müavin</button>
+              <button onClick={() => enterViewAsMode('teacher', '/dashboard')} className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold transition">Müəllim</button>
+            </div>
+          </div>
+        )}
       </header>
 
       <div className="flex-1 flex max-w-7xl w-full mx-auto">
