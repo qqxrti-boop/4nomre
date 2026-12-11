@@ -18,6 +18,22 @@ import {
   Search, TrendingUp, TrendingDown, Target
 } from 'lucide-react';
 
+
+const RUBRIK_CRITERIA = [
+  { id: 1, title: 'Dərsin planlaşdırılması', hint: 'Təlim nəticəsi, meyarlar, fəaliyyət ardıcıllığı və planla real gedişin uyğunluğu' },
+  { id: 2, title: 'Fəaliyyətlərin təlim nəticəsinə uyğunluğu', hint: 'Hər tapşırığın şagirdi təlim nəticəsinə yaxınlaşdırması' },
+  { id: 3, title: 'Öyrənmə vəziyyətinin izlənilməsi', hint: 'Çətinliyin vaxtında görülməsi, dəstək və nəticənin yenidən yoxlanılması' },
+  { id: 4, title: 'Əks-əlaqənin keyfiyyəti', hint: 'Şagirdə konkret düzəliş addımının göstərilməsi' },
+  { id: 5, title: 'Təlim nəticəsi və qiymətləndirmə meyarlarının təqdim edilməsi', hint: 'Nəticə və meyarların nümunə üzərində izahı və xatırladılması' },
+  { id: 6, title: 'Diferensial yanaşma', hint: 'Fərqli ehtiyacı olan şagirdlər üçün tapşırıq və dəstəyin uyğunlaşdırılması' },
+  { id: 7, title: 'Sual-cavab və müzakirənin təşkili', hint: 'Düşünmə vaxtı, əsaslandırma sualları və müzakirəyə cəlb' },
+  { id: 8, title: 'Qiymətləndirmə meyarları', hint: 'Elan edilmiş meyarların şagird işini yoxlamaq üçün ardıcıl tətbiqi' },
+  { id: 9, title: 'Sinifdə nizam-intizamın idarə olunması', hint: 'Qaydalar, fəaliyyətlərarası keçidlər və pozuntuya reaksiya' },
+  { id: 10, title: 'Qarşılıqlı münasibətlər və ünsiyyət', hint: 'Səhv cavaba münasibət və şagirdlərin fikir bildirmə imkanı' },
+  { id: 11, title: 'Resurslardan səmərəli istifadə', hint: 'Resursun mövzuya köməyi və şagirdlərin ondan istifadə edib-etməməsi' },
+];
+const emptyRubricItems = () => RUBRIK_CRITERIA.map((c) => ({ id: c.id, title: c.title, level: 3, note: '', direction: '' }));
+
 export default function DirectorPanel() {
   const router = useRouter();
   const [profile, setProfile] = useState(null);
