@@ -153,7 +153,7 @@ export default function AuthPage() {
         const userMeta = {
           full_name: fullName.trim(),
           phone: phone.trim(),
-          role,
+          role: 'teacher',
         };
         if (schoolId) userMeta.school_id = schoolId;
 
@@ -481,15 +481,10 @@ export default function AuthPage() {
                       </div>
                       <div>
                         <label className="block text-xs font-bold text-[#172B4D] mb-1">Vəzifə</label>
-                        <select
-                          value={role}
-                          onChange={(e) => setRole(e.target.value)}
-                          className="w-full text-sm border border-slate-200 bg-[#F4F7FB]/60 rounded-xl px-3 py-2 text-[#172B4D] font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#3478DB]"
-                        >
-                          <option value="teacher">Müəllim</option>
-                          <option value="deputy">Direktor müavini</option>
-                          <option value="director">Direktor</option>
-                        </select>
+                        <div className="w-full text-sm border border-slate-200 bg-[#EAF2FF]/60 rounded-xl px-3 py-2 text-[#172B4D] font-semibold flex items-center justify-between">
+                          <span>Müəllim</span>
+                          <span className="text-[10px] text-[#3478DB] font-bold">Standart qeydiyyat</span>
+                        </div>
                       </div>
                     </div>
 

@@ -93,6 +93,9 @@ export default function TeacherDashboard() {
   const [editSubject, setEditSubject] = useState('');
   const [newClassSubject, setNewClassSubject] = useState('');
   const [newClassName, setNewClassName] = useState('5a');
+  const [selectedSubjects, setSelectedSubjects] = useState([]);
+  const [selectedClasses, setSelectedClasses] = useState([]);
+  const [classesLocked, setClassesLocked] = useState(false);
 
   // Forms: support message & successful practice
   const [msgCategory, setMsgCategory] = useState('KSQ / BSQ kilidinin açılması');
@@ -220,13 +223,19 @@ export default function TeacherDashboard() {
     setMyMessages(msgData || []);
     setServicesList(svcData || []);
 
-    const firstSubj = tcData?.[0]?.subject || profObj.subject || subjData?.[0]?.name || '';
-    const firstCls = tcData?.[0]?.class_name || scClsData?.[0]?.class_name || '5a';
-    if (!entrySubject) setEntrySubject(firstSubj);
-    if (!entryClass) setEntryClass(firstCls);
-    if (!semSubject) setSemSubject(firstSubj);
-    if (!semClass) setSemClass(firstCls);
-    if (!newClassSubject) setNewClassSubject(firstSubj);
+    const tcList = tcData || [];
+    const firstSubj = tcList[0]?.subject || '';
+    const firstCls = tcList[0]?.class_name || '';
+    setEntrySubject((prev) => (tcList.some((c) => c.subject === prev) ? prev : firstSubj));
+    setEntryClass((prev) => (tcList.some((c) => c.class_name === prev) ? prev : firstCls));
+    setSemSubject((prev) => (tcList.some((c) => c.subject === prev) ? prev : firstSubj));
+    setSemClass((prev) => (tcList.some((c) => c.class_name === prev) ? prev : firstCls));
+    if (!newClassSubject) setNewClassSubject(firstSubj || profObj.subject || subjData?.[0]?.name || '');
+    if (typeof window !== 'undefined') {
+      const storedLock = localStorage.getItem(`quba04_teacher_classes_locked_${profObj.id}`) === '1';
+      const hasAssigned = Array.isArray(profObj.assigned_classes) && profObj.assigned_classes.length > 0;
+      setClassesLocked(storedLock || hasAssigned);
+    }
     setRefreshing(false);
   }
 
@@ -288,7 +297,7 @@ export default function TeacherDashboard() {
 
   // Auto-save handler with offline queue
   function updateStudentScore(studentId, field, value) {
-    if (locked) return;
+    if (locked || !isAllowedEntryPair) return;
     setScoresMap((prev) => {
       const curr = prev[studentId] || { score: '', is_absent: false };
       const nextItem = { ...curr, [field]: value };
@@ -476,20 +485,55 @@ export default function TeacherDashboard() {
     if (data?.id) setEntryPeriodId(data.id);
   }
 
+  function toggleSelectedSubject(subjName) {
+    if (classesLocked) return;
+    setSelectedSubjects((prev) => prev.includes(subjName) ? prev.filter((s) => s !== subjName) : [...prev, subjName]);
+  }
+
+  function toggleSelectedClass(clsName) {
+    if (classesLocked) return;
+    setSelectedClasses((prev) => prev.includes(clsName) ? prev.filter((c) => c !== clsName) : [...prev, clsName]);
+  }
+
   async function addTeacherClassPair(e) {
     e.preventDefault();
-    if (!newClassSubject || !newClassName) return;
-    const { error } = await supabase.from('teacher_classes').insert({
-      teacher_id: profile.id,
-      subject: newClassSubject,
-      class_name: newClassName,
+    if (classesLocked) { showToast('Seçiminiz kilidlənib, dəyişiklik edə bilməzsiniz', 'error'); return; }
+    if (!selectedSubjects.length || !selectedClasses.length) {
+      showToast('Ən azı bir fənn və bir sinif seçin', 'error');
+      return;
+    }
+    const existingKeys = new Set(myClasses.map((tc) => `${tc.subject}__${tc.class_name}`));
+    const toInsert = [];
+    selectedSubjects.forEach((subj) => {
+      selectedClasses.forEach((cls) => {
+        if (!existingKeys.has(`${subj}__${cls}`)) {
+          toInsert.push({ teacher_id: profile.id, subject: subj, class_name: cls });
+        }
+      });
     });
+    if (!toInsert.length) {
+      showToast('Seçilmiş fənn və siniflər artıq əlavə edilib', 'error');
+      return;
+    }
+    const { error } = await supabase.from('teacher_classes').insert(toInsert);
     if (error) { showToast(error.message, 'error'); return; }
-    showToast(`${newClassName} (${newClassSubject}) əlavə edildi`);
+    showToast(`${toInsert.length} fənn-sinif cütlüyü əlavə edildi`);
+    setSelectedSubjects([]);
+    setSelectedClasses([]);
     refreshAll();
   }
 
+  function lockTeacherClasses() {
+    if (!myClasses.length) { showToast('Əvvəlcə ən azı bir fənn və sinif əlavə edin', 'error'); return; }
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(`quba04_teacher_classes_locked_${profile.id}`, '1');
+    }
+    setClassesLocked(true);
+    showToast('Fənn və sinif seçiminiz təsdiqləndi və kilidləndi');
+  }
+
   async function removeTeacherClassPair(id) {
+    if (classesLocked) { showToast('Seçiminiz kilidlənib, silmək mümkün deyil', 'error'); return; }
     const { error } = await supabase.from('teacher_classes').delete().eq('id', id);
     if (error) { showToast(error.message, 'error'); return; }
     showToast('Sinif-fənn əlaqəsi silindi');
@@ -552,7 +596,10 @@ export default function TeacherDashboard() {
 
   // Derived lists
   const myClassNames = [...new Set(myClasses.map((c) => c.class_name))].sort((a, b) => a.localeCompare(b, 'az', { numeric: true }));
-  const mySubjects = [...new Set([...myClasses.map((c) => c.subject), profile?.subject].filter(Boolean))];
+  const mySubjects = [...new Set(myClasses.map((c) => c.subject).filter(Boolean))];
+  const allowedEntryClasses = myClasses.filter((c) => c.subject === entrySubject).map((c) => c.class_name).sort((a, b) => a.localeCompare(b, 'az', { numeric: true }));
+  const allowedSemClasses = myClasses.filter((c) => c.subject === semSubject).map((c) => c.class_name).sort((a, b) => a.localeCompare(b, 'az', { numeric: true }));
+  const isAllowedEntryPair = myClasses.some((tc) => tc.subject === entrySubject && tc.class_name === entryClass);
   const availableClasses = schoolClasses.length ? schoolClasses.map((c) => c.class_name) : STANDARD_CLASSES;
 
   const entryStudents = students.filter((s) => s.class_name === entryClass);
@@ -813,23 +860,82 @@ export default function TeacherDashboard() {
           {/* 2. MY CLASSES */}
           {activeTab === 'classes' && (
             <div className="space-y-6">
-              <form onSubmit={addTeacherClassPair} className="bg-white p-5 rounded-2xl border border-slate-200 flex flex-wrap items-end gap-3">
-                <div className="flex-1 min-w-[180px]">
-                  <label className="block text-xs font-semibold mb-1">Fənn</label>
-                  <select value={newClassSubject} onChange={(e) => setNewClassSubject(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
-                    {subjects.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
-                  </select>
+              {classesLocked ? (
+                <div className="bg-emerald-50 border border-emerald-200 p-4 rounded-2xl flex items-start gap-3 text-xs text-emerald-900">
+                  <Lock className="w-4 h-4 text-[#159B75] shrink-0 mt-0.5" />
+                  <div>
+                    <strong>Fənn və sinif seçiminiz təsdiqlənib və kilidlənib.</strong>
+                    <p className="mt-0.5 text-emerald-800">Başqa sinif və fənnlərə müdaxilə bağlıdır. Yalnız aşağıdakı təyin edilmiş fənn və siniflərdə işləyə bilərsiniz (dəyişiklik üçün Admin və ya Direktora müraciət edin).</p>
+                  </div>
                 </div>
-                <div className="w-40">
-                  <label className="block text-xs font-semibold mb-1">Sinif</label>
-                  <select value={newClassName} onChange={(e) => setNewClassName(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
-                    {availableClasses.map((c) => <option key={c} value={c}>{c}</option>)}
-                  </select>
-                </div>
-                <button type="submit" className="px-4 py-2 rounded-xl bg-[#3478DB] text-white text-xs font-semibold inline-flex items-center gap-1.5">
-                  <Plus className="w-4 h-4" /> Əlavə Et
-                </button>
-              </form>
+              ) : (
+                <form onSubmit={addTeacherClassPair} className="bg-white p-5 rounded-2xl border border-slate-200 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-sm font-bold text-[#172B4D]">Eyni Anda Bir Neçə Fənn və Sinif Seçin</h2>
+                      <p className="text-xs text-slate-500">Dərs dediyiniz bütün fənləri və sinifləri işarələyib əlavə edin, sonra seçimi təsdiqləyin.</p>
+                    </div>
+                    {myClasses.length > 0 && (
+                      <button type="button" onClick={lockTeacherClasses} className="px-4 py-2 rounded-xl bg-[#159B75] text-white text-xs font-bold inline-flex items-center gap-1.5 hover:opacity-90">
+                        <Lock className="w-3.5 h-3.5" /> Seçimi Təsdiqlə və Kilidlə
+                      </button>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-[#172B4D] mb-2">1. Fənlər ({selectedSubjects.length} seçilib)</label>
+                    <div className="flex flex-wrap gap-2">
+                      {subjects.map((s) => {
+                        const active = selectedSubjects.includes(s.name);
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => toggleSelectedSubject(s.name)}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                              active ? 'bg-[#3478DB] text-white border-[#3478DB] shadow-sm' : 'bg-[#F4F7FB] text-slate-700 border-slate-200 hover:bg-[#EAF2FF]'
+                            }`}
+                          >
+                            {s.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-[#172B4D] mb-2">2. Siniflər ({selectedClasses.length} seçilib)</label>
+                    <div className="flex flex-wrap gap-2">
+                      {availableClasses.map((c) => {
+                        const active = selectedClasses.includes(c);
+                        return (
+                          <button
+                            key={c}
+                            type="button"
+                            onClick={() => toggleSelectedClass(c)}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                              active ? 'bg-[#172B4D] text-white border-[#172B4D] shadow-sm' : 'bg-[#F4F7FB] text-slate-700 border-slate-200 hover:bg-[#EAF2FF]'
+                            }`}
+                          >
+                            {c}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <span className="text-xs text-slate-500">
+                      {selectedSubjects.length && selectedClasses.length
+                        ? `${selectedSubjects.length * selectedClasses.length} fənn-sinif cütlüyü əlavə ediləcək`
+                        : 'Əlavə etmək üçün həm fənn, həm də sinif seçin'}
+                    </span>
+                    <button type="submit" className="px-4 py-2 rounded-xl bg-[#3478DB] text-white text-xs font-semibold inline-flex items-center gap-1.5">
+                      <Plus className="w-4 h-4" /> Seçilmişləri Əlavə Et
+                    </button>
+                  </div>
+                </form>
+              )}
 
               <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {myClasses.map((tc) => {
@@ -840,7 +946,9 @@ export default function TeacherDashboard() {
                         <div className="font-bold text-sm">{tc.class_name} — {tc.subject}</div>
                         <div className="text-xs text-slate-500 mt-0.5">{stCount} şagird</div>
                       </div>
-                      <button onClick={() => removeTeacherClassPair(tc.id)} className="text-xs text-red-600 hover:underline font-semibold">Sil</button>
+                      {!classesLocked && (
+                        <button onClick={() => removeTeacherClassPair(tc.id)} className="text-xs text-red-600 hover:underline font-semibold">Sil</button>
+                      )}
                     </div>
                   );
                 })}
@@ -871,17 +979,32 @@ export default function TeacherDashboard() {
                   </div>
                 </div>
 
+                {myClasses.length === 0 ? (
+                  <div className="bg-amber-50 border border-amber-200 p-4 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
+                    <span>Qiymət daxil etmək üçün əvvəlcə <strong>Mənim siniflərim</strong> bölməsindən öz fənn və siniflərinizi seçin.</span>
+                    <button onClick={() => setActiveTab('classes')} className="px-3 py-1.5 rounded-lg bg-[#3478DB] text-white font-semibold">Sinif və Fənn Seç</button>
+                  </div>
+                ) : (
                 <div className="grid md:grid-cols-4 gap-3">
                   <div>
                     <label className="block text-xs font-semibold mb-1">Fənn</label>
-                    <select value={entrySubject} onChange={(e) => setEntrySubject(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
-                      {(mySubjects.length ? mySubjects : subjects.map((s) => s.name)).map((s) => <option key={s} value={s}>{s}</option>)}
+                    <select
+                      value={entrySubject}
+                      onChange={(e) => {
+                        const nextSubj = e.target.value;
+                        setEntrySubject(nextSubj);
+                        const validCls = myClasses.filter((c) => c.subject === nextSubj).map((c) => c.class_name);
+                        if (!validCls.includes(entryClass)) setEntryClass(validCls[0] || '');
+                      }}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                    >
+                      {mySubjects.map((s) => <option key={s} value={s}>{s}</option>)}
                     </select>
                   </div>
                   <div>
                     <label className="block text-xs font-semibold mb-1">Sinif</label>
                     <select value={entryClass} onChange={(e) => setEntryClass(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
-                      {(myClassNames.length ? myClassNames : availableClasses).map((c) => <option key={c} value={c}>{c}</option>)}
+                      {allowedEntryClasses.map((c) => <option key={c} value={c}>{c}</option>)}
                     </select>
                   </div>
                   <div>
@@ -896,6 +1019,7 @@ export default function TeacherDashboard() {
                     </button>
                   </div>
                 </div>
+                )}
 
                 {showKsqForm && (
                   <form onSubmit={addTeacherKsqDate} className="p-3 bg-[#F4F7FB] rounded-xl flex flex-wrap gap-2 items-end">
@@ -1040,11 +1164,20 @@ export default function TeacherDashboard() {
           {(activeTab === 'semester' || activeTab === 'annual') && (
             <div className="space-y-4">
               <div className="bg-white p-4 rounded-2xl border border-slate-200 flex flex-wrap items-center gap-3">
-                <select value={semSubject} onChange={(e) => setSemSubject(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-200 text-xs">
-                  {(mySubjects.length ? mySubjects : subjects.map((s) => s.name)).map((s) => <option key={s} value={s}>{s}</option>)}
+                <select
+                  value={semSubject}
+                  onChange={(e) => {
+                    const nextSubj = e.target.value;
+                    setSemSubject(nextSubj);
+                    const validCls = myClasses.filter((c) => c.subject === nextSubj).map((c) => c.class_name);
+                    if (!validCls.includes(semClass)) setSemClass(validCls[0] || '');
+                  }}
+                  className="px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                >
+                  {mySubjects.length ? mySubjects.map((s) => <option key={s} value={s}>{s}</option>) : <option value="">Fənn seçilməyib</option>}
                 </select>
                 <select value={semClass} onChange={(e) => setSemClass(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-200 text-xs">
-                  {(myClassNames.length ? myClassNames : availableClasses).map((c) => <option key={c} value={c}>{c}</option>)}
+                  {allowedSemClasses.length ? allowedSemClasses.map((c) => <option key={c} value={c}>{c}</option>) : <option value="">Sinif seçilməyib</option>}
                 </select>
                 {activeTab === 'semester' && (
                   <select value={semNumber} onChange={(e) => setSemNumber(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-200 text-xs">

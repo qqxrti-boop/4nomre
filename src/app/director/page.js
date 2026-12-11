@@ -380,53 +380,108 @@ export default function DirectorPanel() {
     await refreshAll(profile);
   }
 
-  function exportObservationWord(obs) {
+  function buildObservationLandscapeHtml(obs) {
     const cs = obs.criteria_scores || {};
     const critList = Array.isArray(cs.criteria) ? cs.criteria : [];
     const rowsHtml = critList.map((c) => `
       <tr>
-        <td style="border:1px solid #94a3b8;padding:6px;">${c.id}. ${c.title}</td>
-        <td style="border:1px solid #94a3b8;padding:6px;text-align:center;font-weight:bold;">${c.level}</td>
-        <td style="border:1px solid #94a3b8;padding:6px;">${c.note || '—'}</td>
-        <td style="border:1px solid #94a3b8;padding:6px;">${c.direction || '—'}</td>
+        <td style="border:1px solid #94a3b8;padding:5px 7px;width:25%;vertical-align:top;"><strong>${c.id}. ${c.title}</strong></td>
+        <td style="border:1px solid #94a3b8;padding:5px 7px;width:9%;text-align:center;font-weight:bold;vertical-align:top;">${c.level}</td>
+        <td style="border:1px solid #94a3b8;padding:5px 7px;width:34%;vertical-align:top;">${c.note || '—'}</td>
+        <td style="border:1px solid #94a3b8;padding:5px 7px;width:32%;vertical-align:top;">${c.direction || '—'}</td>
       </tr>
     `).join('');
-    const html = `
-      <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word'>
-      <head><meta charset='utf-8'><title>RUBRİK – MÜŞAHİDƏ FORMASI</title></head>
-      <body style="font-family:Arial,sans-serif;font-size:12px;">
-        <h2 style="text-align:center;">Dərs müşahidəsi və inkişaf istiqamətləri üzrə<br/>RUBRİK – MÜŞAHİDƏ FORMASI</h2>
-        <p><strong>Məktəb:</strong> ${schoolName} | <strong>Tarix:</strong> ${obs.observation_date}</p>
-        <p><strong>Müəllim:</strong> ${obs.teacher?.full_name || '—'} | <strong>Sinif:</strong> ${obs.class_name} | <strong>Fənn:</strong> ${obs.subject}</p>
-        <p><strong>Müşahidəçi:</strong> ${obs.observer?.full_name || '—'}</p>
-        <p><strong>Dərsin mövzusu:</strong> ${obs.lesson_topic || '—'}</p>
-        ${cs.learning_outcome ? `<p><strong>Təlim nəticəsi:</strong> ${cs.learning_outcome}</p>` : ''}
-        ${cs.presented_criteria ? `<p><strong>Şagirdlərə təqdim edilən meyarlar:</strong> ${cs.presented_criteria}</p>` : ''}
-        <table style="width:100%;border-collapse:collapse;margin-top:10px;">
-          <thead>
-            <tr style="background:#EAF2FF;">
-              <th style="border:1px solid #94a3b8;padding:6px;">Meyar</th>
-              <th style="border:1px solid #94a3b8;padding:6px;">Seçim (1–4)</th>
-              <th style="border:1px solid #94a3b8;padding:6px;">Müşahidə qeydi / Konkret nümunə</th>
-              <th style="border:1px solid #94a3b8;padding:6px;">Güclü tərəf / İnkişaf istiqaməti</th>
+    return `
+      <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
+      <head>
+        <meta charset='utf-8'>
+        <title>RUBRİK – MÜŞAHİDƏ FORMASI (Albom)</title>
+        <!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom><w:DoNotOptimizeForBrowser/></w:WordDocument></xml><![endif]-->
+        <style>
+          @page { size: A4 landscape; mso-page-orientation: landscape; margin: 1.0cm 1.2cm; }
+          @page WordSection1 { size: 29.7cm 21.0cm; mso-page-orientation: landscape; margin: 1.0cm 1.2cm; }
+          div.WordSection1 { page: WordSection1; }
+          body { font-family: Arial, sans-serif; font-size: 11px; color: #172B4D; margin: 0; padding: 12px; }
+          table { width: 100%; border-collapse: collapse; margin-top: 8px; table-layout: fixed; }
+          th, td { border: 1px solid #94a3b8; padding: 5px 7px; word-wrap: break-word; }
+          .meta-grid { width: 100%; border-collapse: collapse; margin-bottom: 6px; }
+          .meta-grid td { border: 1px solid #cbd5e1; padding: 4px 8px; font-size: 11px; }
+          @media print {
+            body { padding: 0; }
+            .no-print-btn { display: none !important; }
+          }
+        </style>
+      </head>
+      <body>
+        <div class="WordSection1">
+          <h2 style="text-align:center;margin:0 0 8px 0;font-size:15px;">Dərs müşahidəsi və inkişaf istiqamətləri üzrə<br/>RUBRİK – MÜŞAHİDƏ FORMASI</h2>
+          <table class="meta-grid">
+            <tr>
+              <td><strong>Məktəb:</strong> ${schoolName}</td>
+              <td><strong>Tarix:</strong> ${obs.observation_date || '—'}</td>
+              <td><strong>Sinif / Fənn:</strong> ${obs.class_name || '—'} • ${obs.subject || '—'}</td>
             </tr>
-          </thead>
-          <tbody>${rowsHtml}</tbody>
-        </table>
-        <p style="margin-top:12px;"><strong>Ümumi güclü tərəflər:</strong> ${obs.strengths || '—'}</p>
-        <p><strong>İnkişaf ehtiyacları:</strong> ${obs.needs || '—'}</p>
-        <p><strong>Növbəti diqqət nöqtəsi:</strong> ${obs.recommendations || '—'}</p>
-        ${cs.discussion_note ? `<p><strong>Müəllimlə müzakirə qeydi:</strong> ${cs.discussion_note}</p>` : ''}
-        <p style="margin-top:24px;">Müəllimin imzası: ____________________ &nbsp;&nbsp;&nbsp; Tarix: ____________</p>
+            <tr>
+              <td><strong>Müəllim:</strong> ${obs.teacher?.full_name || '—'}</td>
+              <td><strong>Müşahidəçi:</strong> ${obs.observer?.full_name || '—'}</td>
+              <td><strong>Dərsin mövzusu:</strong> ${obs.lesson_topic || '—'}</td>
+            </tr>
+            ${(cs.learning_outcome || cs.presented_criteria) ? `
+            <tr>
+              <td colspan="2"><strong>Təlim nəticəsi:</strong> ${cs.learning_outcome || '—'}</td>
+              <td><strong>Şagirdlərə təqdim edilən meyarlar:</strong> ${cs.presented_criteria || '—'}</td>
+            </tr>` : ''}
+          </table>
+          <table>
+            <thead>
+              <tr style="background:#EAF2FF;">
+                <th style="width:25%;text-align:left;">№ / Meyar</th>
+                <th style="width:9%;text-align:center;">Seçim (1–4)</th>
+                <th style="width:34%;text-align:left;">Müşahidə qeydi / Konkret nümunə</th>
+                <th style="width:32%;text-align:left;">Güclü tərəf / İnkişaf istiqaməti</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+          <table class="meta-grid" style="margin-top:8px;">
+            <tr>
+              <td style="width:50%;"><strong>Ümumi güclü tərəflər:</strong> ${obs.strengths || '—'}</td>
+              <td style="width:50%;"><strong>İnkişaf ehtiyacları:</strong> ${obs.needs || '—'}</td>
+            </tr>
+            <tr>
+              <td><strong>Növbəti diqqət nöqtəsi:</strong> ${obs.recommendations || '—'}</td>
+              <td><strong>Müəllimlə müzakirə qeydi:</strong> ${cs.discussion_note || '—'}</td>
+            </tr>
+          </table>
+          <p style="margin-top:16px;font-size:11px;">Müəllimin imzası: ________________________ &nbsp;&nbsp;&nbsp;&nbsp; Müşahidəçinin imzası: ________________________ &nbsp;&nbsp;&nbsp;&nbsp; Tarix: ____________</p>
+        </div>
       </body></html>
     `;
+  }
+
+  function exportObservationWord(obs) {
+    const html = buildObservationLandscapeHtml(obs);
     const blob = new Blob(['\ufeff', html], { type: 'application/msword' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `Ders_Musahidesi_${obs.class_name}_${obs.observation_date}.doc`;
+    a.download = `Ders_Musahidesi_Albom_${obs.class_name}_${obs.observation_date}.doc`;
     a.click();
     URL.revokeObjectURL(url);
+  }
+
+  function printObservationLandscape(obs) {
+    const html = buildObservationLandscapeHtml(obs);
+    const win = window.open('', '_blank', 'width=1120,height=760');
+    if (!win) {
+      alert('Çap pəncərəsi bloklandı. Brauzerdə pop-up icazəsini aktiv edin.');
+      return;
+    }
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+    win.focus();
+    setTimeout(() => { win.print(); }, 350);
   }
 
   return (
@@ -1125,8 +1180,11 @@ export default function DirectorPanel() {
                                   {selectedObs?.id === o.id ? 'Bağla' : 'Rubrikə Bax'}
                                 </button>
                               )}
+                              <button onClick={() => printObservationLandscape(o)} className="px-3 py-1.5 rounded-lg bg-[#172B4D] text-white font-semibold">
+                                Çap et
+                              </button>
                               <button onClick={() => exportObservationWord(o)} className="px-3 py-1.5 rounded-lg bg-[#159B75] text-white font-semibold">
-                                Word (.doc)
+                                Yüklə
                               </button>
                             </div>
                           </div>
