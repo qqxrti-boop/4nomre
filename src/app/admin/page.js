@@ -931,7 +931,7 @@ export default function DedicatedAdminPanel() {
                   </select>
                 </div>
 
-                <div className="grid grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div className="p-4 rounded-xl bg-amber-50 text-amber-900 border border-amber-100">
                     <p className="text-xs font-semibold">Orta Bal</p>
                     <p className="text-2xl font-extrabold mt-1">{qAvgAll}</p>
@@ -1581,7 +1581,7 @@ export default function DedicatedAdminPanel() {
                       <button onClick={shareClassResultsWhatsApp} className="px-3 py-1.5 rounded-xl bg-green-600 text-white text-xs font-bold flex items-center gap-1.5"><Share2 className="w-3.5 h-3.5" /> WhatsApp</button>
                     </div>
                   </div>
-                  <div className="flex-1 overflow-y-auto p-5">
+                  <div className="flex-1 overflow-auto p-4 sm:p-5">
                     <table className="w-full text-left text-sm">
                       <thead>
                         <tr className="bg-[#F4F7FB] border-b text-xs text-slate-600 uppercase">

@@ -909,7 +909,7 @@ export default function DirectorPanel() {
                           <p className="mt-1 text-slate-700">{devMap.needsSupportSubjects.length ? devMap.needsSupportSubjects.map((x) => `${x.subject} (${x.avg})`).join(', ') : 'Yoxdur'}</p>
                         </div>
                       </div>
-                      <table className="w-full text-left text-xs">
+                      <div className="overflow-x-auto"><table className="w-full text-left text-xs">
                         <thead>
                           <tr className="bg-[#F4F7FB] border-b uppercase text-slate-600">
                             <th className="py-2 px-3">Fənn</th>
@@ -928,7 +928,7 @@ export default function DirectorPanel() {
                             </tr>
                           )) : <tr><td colSpan="4" className="py-6 text-center text-slate-400">Bu şagird üçün hələ qiymət yoxdur.</td></tr>}
                         </tbody>
-                      </table>
+                      </table></div>
                     </>
                   );
                 })() : <p className="text-sm text-slate-400 py-16 text-center">Fərdi inkişaf xəritəsinə baxmaq üçün soldan şagird seçin.</p>}

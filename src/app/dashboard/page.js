@@ -14,7 +14,7 @@ import {
   LayoutDashboard, Layers, ClipboardEdit, CheckCircle2, FileCheck2,
   Calculator, CalendarRange, BarChart3, Target, Bell, User,
   LogOut, RefreshCw, Lock, Unlock, Plus, Printer, Download,
-  Wifi, WifiOff, Cloud, AlertCircle, Shield, ArrowLeft, ExternalLink, Award, Eye,
+  Wifi, WifiOff, Cloud, AlertCircle, Shield, ArrowLeft, ExternalLink, Award, Eye, Menu, X,
 } from 'lucide-react';
 
 const STANDARD_CLASSES = [
@@ -42,6 +42,7 @@ export default function TeacherDashboard() {
   const [refreshing, setRefreshing] = useState(false);
   const [profile, setProfile] = useState(null);
   const [isViewAs, setIsViewAs] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
   const [nowMs, setNowMs] = useState(Date.now());
 
@@ -682,9 +683,39 @@ export default function TeacherDashboard() {
         </div>
       )}
 
-      <div className="flex flex-1 min-h-0">
+            <header className="no-print bg-[#172B4D] text-white px-3 sm:px-6 py-3 sticky top-0 z-30 shadow-lg border-b border-white/10">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button onClick={() => setSidebarOpen(!sidebarOpen)} className="lg:hidden p-2 rounded-xl text-[#EAF2FF] hover:bg-white/10 shrink-0" aria-label="Menyu">
+              {sidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-sm sm:text-base tracking-tight truncate">Müəllim Kabineti</span>
+                <span className="hidden sm:inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#3478DB]/30 text-[#EAF2FF] border border-[#3478DB]/40">QUBA-04</span>
+              </div>
+              <p className="text-[11px] text-[#EAF2FF]/70 truncate">{profile?.full_name} • {school?.name || 'Quba 4 №-li məktəb-lisey'}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button onClick={() => refreshAll()} disabled={refreshing} className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold transition">
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">Yenilə</span>
+            </button>
+            <button onClick={async () => { await supabase.auth.signOut(); router.push('/'); }} className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-100 text-xs font-semibold border border-rose-400/30 transition">
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Çıxış</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div className="flex flex-1 min-h-0 relative">
+        {sidebarOpen && (
+          <div onClick={() => setSidebarOpen(false)} className="fixed inset-0 top-[61px] bg-black/40 z-30 lg:hidden" />
+        )}
         {/* Sidebar */}
-        <aside className="w-64 bg-white border-r border-slate-200 flex flex-col shrink-0 print:hidden">
+        <aside className={`no-print ${sidebarOpen ? "fixed top-[61px] bottom-0 left-0 z-40 flex shadow-2xl" : "hidden"} lg:flex w-64 bg-white border-r border-slate-200 flex-col shrink-0 print:hidden`}>
           <div className="p-5 border-b border-slate-100">
             <div className="text-xs font-semibold uppercase tracking-wider text-[#3478DB]">Müəllim Kabineti</div>
             <div className="font-bold text-sm text-[#172B4D] mt-1 truncate">{profile?.full_name}</div>
@@ -698,7 +729,7 @@ export default function TeacherDashboard() {
               return (
                 <button
                   key={item.id}
-                  onClick={() => setActiveTab(item.id)}
+                  onClick={() => { setActiveTab(item.id); setSidebarOpen(false); }}
                   className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition ${
                     active ? 'bg-[#3478DB] text-white shadow-sm' : 'text-slate-600 hover:bg-[#EAF2FF] hover:text-[#172B4D]'
                   }`}
@@ -733,7 +764,7 @@ export default function TeacherDashboard() {
         </aside>
 
         {/* Main */}
-        <main className="flex-1 p-6 overflow-y-auto space-y-6">
+        <main className="flex-1 p-4 sm:p-6 overflow-x-hidden space-y-6">
           {/* 1. OVERVIEW */}
           {activeTab === 'overview' && (
             <div className="space-y-6">
@@ -897,7 +928,7 @@ export default function TeacherDashboard() {
                 </div>
               </div>
 
-              <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+              <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
                 <table className="w-full text-xs text-left">
                   <thead className="bg-[#F4F7FB] text-slate-600 font-semibold border-b border-slate-200">
                     <tr>
@@ -951,7 +982,7 @@ export default function TeacherDashboard() {
 
           {/* 4. MY KSQ RESULTS */}
           {activeTab === 'my_ksq' && (
-            <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+            <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
               <table className="w-full text-xs text-left">
                 <thead className="bg-[#F4F7FB] text-slate-600 font-semibold border-b border-slate-200">
                   <tr>
