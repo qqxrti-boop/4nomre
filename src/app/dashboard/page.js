@@ -36,6 +36,10 @@ const MENU_ITEMS = [
   { id: 'profile', label: 'Profilim', icon: User },
 ];
 
+function isSplitAllowedSubject(subjectName = '') {
+  return /(xarici dil|ingilis|rus dili|alman|frans|ərəb|fars|ispan|fiziki tərbiyə|bədən tərbiyəsi)/i.test(subjectName);
+}
+
 export default function TeacherDashboard() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
@@ -53,6 +57,7 @@ export default function TeacherDashboard() {
   const [students, setStudents] = useState([]);
   const [ksqPeriods, setKsqPeriods] = useState([]);
   const [myClasses, setMyClasses] = useState([]);
+  const [allTeacherClasses, setAllTeacherClasses] = useState([]);
   const [submissions, setSubmissions] = useState([]);
   const [myScores, setMyScores] = useState([]);
   const [plans, setPlans] = useState([]);
@@ -197,7 +202,7 @@ export default function TeacherDashboard() {
       supabase.from('school_classes').select('*').eq('school_id', sid).order('grade_level').order('section_index'),
       supabase.from('students').select('*').eq('school_id', sid).order('class_name').order('full_name'),
       supabase.from('ksq_periods').select('*').eq('school_id', sid).order('ksq_date'),
-      supabase.from('teacher_classes').select('*').eq('teacher_id', profObj.id),
+      supabase.from('teacher_classes').select('*'),
       supabase.from('ksq_submissions').select('*, ksq_periods(title, ksq_date, eval_type, semester)').eq('teacher_id', profObj.id).order('confirmed_at', { ascending: false }),
       supabase.from('ksq_scores').select('*, students(full_name, class_name), ksq_submissions!inner(teacher_id, subject, class_name, ksq_period_id, confirmed_at, unlocked_until, ksq_periods(title, ksq_date, eval_type, semester))').eq('ksq_submissions.teacher_id', profObj.id),
       supabase.from('development_plans').select('*').eq('school_id', sid).order('created_at', { ascending: false }),
@@ -213,7 +218,10 @@ export default function TeacherDashboard() {
     setSchoolClasses(scClsData || []);
     setStudents(studData || []);
     setKsqPeriods(periodData || []);
-    setMyClasses(tcData || []);
+    const allTc = tcData || [];
+    setAllTeacherClasses(allTc);
+    const myTcOnly = allTc.filter((c) => c.teacher_id === profObj.id);
+    setMyClasses(myTcOnly);
     setSubmissions(subData || []);
     setMyScores(scData || []);
     setPlans(planData || []);
@@ -223,7 +231,7 @@ export default function TeacherDashboard() {
     setMyMessages(msgData || []);
     setServicesList(svcData || []);
 
-    const tcList = tcData || [];
+    const tcList = myTcOnly;
     const firstSubj = tcList[0]?.subject || '';
     const firstCls = tcList[0]?.class_name || '';
     setEntrySubject((prev) => (tcList.some((c) => c.subject === prev) ? prev : firstSubj));
@@ -300,7 +308,12 @@ export default function TeacherDashboard() {
     if (locked || !isAllowedEntryPair) return;
     setScoresMap((prev) => {
       const curr = prev[studentId] || { score: '', is_absent: false };
-      const nextItem = { ...curr, [field]: value };
+      let cleanVal = value;
+      if (field === 'score' && value !== '') {
+        const num = Number(value);
+        if (!Number.isNaN(num)) cleanVal = String(Math.max(0, Math.min(100, num)));
+      }
+      const nextItem = { ...curr, [field]: cleanVal };
       if (field === 'is_absent' && value === true) nextItem.score = '';
       const next = { ...prev, [studentId]: nextItem };
 
@@ -503,21 +516,40 @@ export default function TeacherDashboard() {
       return;
     }
     const existingKeys = new Set(myClasses.map((tc) => `${tc.subject}__${tc.class_name}`));
+    const takenByOthers = new Set(
+      allTeacherClasses
+        .filter((tc) => tc.teacher_id !== profile.id && !isSplitAllowedSubject(tc.subject))
+        .map((tc) => `${tc.subject}__${tc.class_name}`)
+    );
     const toInsert = [];
+    const blocked = [];
     selectedSubjects.forEach((subj) => {
       selectedClasses.forEach((cls) => {
-        if (!existingKeys.has(`${subj}__${cls}`)) {
-          toInsert.push({ teacher_id: profile.id, subject: subj, class_name: cls });
+        const key = `${subj}__${cls}`;
+        if (existingKeys.has(key)) return;
+        if (takenByOthers.has(key)) {
+          blocked.push(`${cls} (${subj})`);
+          return;
         }
+        toInsert.push({ teacher_id: profile.id, subject: subj, class_name: cls });
       });
     });
     if (!toInsert.length) {
-      showToast('Seçilmiş fənn və siniflər artıq əlavə edilib', 'error');
+      showToast(
+        blocked.length
+          ? `Bu sinif və fənlər artıq başqa müəllimlər tərəfindən tutulub: ${blocked.join(', ')}`
+          : 'Seçilmiş fənn və siniflər artıq əlavə edilib',
+        'error'
+      );
       return;
     }
     const { error } = await supabase.from('teacher_classes').insert(toInsert);
     if (error) { showToast(error.message, 'error'); return; }
-    showToast(`${toInsert.length} fənn-sinif cütlüyü əlavə edildi`);
+    showToast(
+      blocked.length
+        ? `${toInsert.length} cütlük əlavə edildi. Tutulduğu üçün əlavə olunmadı: ${blocked.join(', ')}`
+        : `${toInsert.length} fənn-sinif cütlüyü əlavə edildi`
+    );
     setSelectedSubjects([]);
     setSelectedClasses([]);
     refreshAll();
@@ -873,7 +905,7 @@ export default function TeacherDashboard() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h2 className="text-sm font-bold text-[#172B4D]">Eyni Anda Bir Neçə Fənn və Sinif Seçin</h2>
-                      <p className="text-xs text-slate-500">Dərs dediyiniz bütün fənləri və sinifləri işarələyib əlavə edin, sonra seçimi təsdiqləyin.</p>
+                      <p className="text-xs text-slate-500">Başqa müəllimin tutduğu sinif-fənn seçilə bilməz (yalnız <strong>Xarici dillər</strong> və <strong>Fiziki tərbiyə</strong> bölünmə dərslər olduğu üçün bir neçə müəllim seçə bilər).</p>
                     </div>
                     {myClasses.length > 0 && (
                       <button type="button" onClick={lockTeacherClasses} className="px-4 py-2 rounded-xl bg-[#159B75] text-white text-xs font-bold inline-flex items-center gap-1.5 hover:opacity-90">

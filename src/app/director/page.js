@@ -380,15 +380,16 @@ export default function DirectorPanel() {
     await refreshAll(profile);
   }
 
+  const escHtml = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   function buildObservationLandscapeHtml(obs) {
     const cs = obs.criteria_scores || {};
     const critList = Array.isArray(cs.criteria) ? cs.criteria : [];
     const rowsHtml = critList.map((c) => `
       <tr>
-        <td style="border:1px solid #94a3b8;padding:5px 7px;width:25%;vertical-align:top;"><strong>${c.id}. ${c.title}</strong></td>
-        <td style="border:1px solid #94a3b8;padding:5px 7px;width:9%;text-align:center;font-weight:bold;vertical-align:top;">${c.level}</td>
-        <td style="border:1px solid #94a3b8;padding:5px 7px;width:34%;vertical-align:top;">${c.note || '—'}</td>
-        <td style="border:1px solid #94a3b8;padding:5px 7px;width:32%;vertical-align:top;">${c.direction || '—'}</td>
+        <td style="border:1px solid #94a3b8;padding:5px 7px;width:25%;vertical-align:top;"><strong>${escHtml(c.id)}. ${escHtml(c.title)}</strong></td>
+        <td style="border:1px solid #94a3b8;padding:5px 7px;width:9%;text-align:center;font-weight:bold;vertical-align:top;">${escHtml(c.level)}</td>
+        <td style="border:1px solid #94a3b8;padding:5px 7px;width:34%;vertical-align:top;">${escHtml(c.note || '—')}</td>
+        <td style="border:1px solid #94a3b8;padding:5px 7px;width:32%;vertical-align:top;">${escHtml(c.direction || '—')}</td>
       </tr>
     `).join('');
     return `
@@ -417,19 +418,19 @@ export default function DirectorPanel() {
           <h2 style="text-align:center;margin:0 0 8px 0;font-size:15px;">Dərs müşahidəsi və inkişaf istiqamətləri üzrə<br/>RUBRİK – MÜŞAHİDƏ FORMASI</h2>
           <table class="meta-grid">
             <tr>
-              <td><strong>Məktəb:</strong> ${schoolName}</td>
-              <td><strong>Tarix:</strong> ${obs.observation_date || '—'}</td>
-              <td><strong>Sinif / Fənn:</strong> ${obs.class_name || '—'} • ${obs.subject || '—'}</td>
+              <td><strong>Məktəb:</strong> ${escHtml(schoolName)}</td>
+              <td><strong>Tarix:</strong> ${escHtml(obs.observation_date || '—')}</td>
+              <td><strong>Sinif / Fənn:</strong> ${escHtml(obs.class_name || '—')} • ${escHtml(obs.subject || '—')}</td>
             </tr>
             <tr>
-              <td><strong>Müəllim:</strong> ${obs.teacher?.full_name || '—'}</td>
-              <td><strong>Müşahidəçi:</strong> ${obs.observer?.full_name || '—'}</td>
-              <td><strong>Dərsin mövzusu:</strong> ${obs.lesson_topic || '—'}</td>
+              <td><strong>Müəllim:</strong> ${escHtml(obs.teacher?.full_name || '—')}</td>
+              <td><strong>Müşahidəçi:</strong> ${escHtml(obs.observer?.full_name || '—')}</td>
+              <td><strong>Dərsin mövzusu:</strong> ${escHtml(obs.lesson_topic || '—')}</td>
             </tr>
             ${(cs.learning_outcome || cs.presented_criteria) ? `
             <tr>
-              <td colspan="2"><strong>Təlim nəticəsi:</strong> ${cs.learning_outcome || '—'}</td>
-              <td><strong>Şagirdlərə təqdim edilən meyarlar:</strong> ${cs.presented_criteria || '—'}</td>
+              <td colspan="2"><strong>Təlim nəticəsi:</strong> ${escHtml(cs.learning_outcome || '—')}</td>
+              <td><strong>Şagirdlərə təqdim edilən meyarlar:</strong> ${escHtml(cs.presented_criteria || '—')}</td>
             </tr>` : ''}
           </table>
           <table>
@@ -445,12 +446,12 @@ export default function DirectorPanel() {
           </table>
           <table class="meta-grid" style="margin-top:8px;">
             <tr>
-              <td style="width:50%;"><strong>Ümumi güclü tərəflər:</strong> ${obs.strengths || '—'}</td>
-              <td style="width:50%;"><strong>İnkişaf ehtiyacları:</strong> ${obs.needs || '—'}</td>
+              <td style="width:50%;"><strong>Ümumi güclü tərəflər:</strong> ${escHtml(obs.strengths || '—')}</td>
+              <td style="width:50%;"><strong>İnkişaf ehtiyacları:</strong> ${escHtml(obs.needs || '—')}</td>
             </tr>
             <tr>
-              <td><strong>Növbəti diqqət nöqtəsi:</strong> ${obs.recommendations || '—'}</td>
-              <td><strong>Müəllimlə müzakirə qeydi:</strong> ${cs.discussion_note || '—'}</td>
+              <td><strong>Növbəti diqqət nöqtəsi:</strong> ${escHtml(obs.recommendations || '—')}</td>
+              <td><strong>Müəllimlə müzakirə qeydi:</strong> ${escHtml(cs.discussion_note || '—')}</td>
             </tr>
           </table>
           <p style="margin-top:16px;font-size:11px;">Müəllimin imzası: ________________________ &nbsp;&nbsp;&nbsp;&nbsp; Müşahidəçinin imzası: ________________________ &nbsp;&nbsp;&nbsp;&nbsp; Tarix: ____________</p>
