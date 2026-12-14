@@ -45,6 +45,7 @@ export default function DedicatedAdminPanel() {
   const [bsqTitle, setBsqTitle] = useState('');
   const [bsqDate, setBsqDate] = useState('');
   const [bsqSem, setBsqSem] = useState('1');
+  const [bsqTargetClasses, setBsqTargetClasses] = useState([]);
   const [unlockHours, setUnlockHours] = useState({});
 
   // Filters & Searches
@@ -454,9 +455,10 @@ export default function DedicatedAdminPanel() {
       eval_type: 'BSQ',
       semester: Number(bsqSem),
       school_id: targetSchoolForCreate,
+      target_classes: bsqTargetClasses,
     });
     if (error) return setStatusMsg(error.message);
-    setBsqTitle(''); setBsqDate('');
+    setBsqTitle(''); setBsqDate(''); setBsqTargetClasses([]);
     setStatusMsg('BSQ tarixi aktiv edildi!');
     await refreshAll();
   }
@@ -1193,20 +1195,45 @@ export default function DedicatedAdminPanel() {
                   <h3 className="font-bold text-[#172B4D]">BSQ Aktivləşdirmə (Yalnız Rəhbərlik)</h3>
                   <p className="text-xs text-slate-500">BSQ tarixini yalnız məktəb rəhbərliyi əlavə edib aktiv edir; KSQ tarixlərini müəllimlər özləri daxil edir.</p>
                 </div>
-                <form onSubmit={addBsqPeriod} className="grid grid-cols-1 sm:grid-cols-4 gap-2 bg-[#EAF2FF]/60 p-3 rounded-xl border border-[#3478DB]/25">
-                  <input required value={bsqTitle} onChange={(e) => setBsqTitle(e.target.value)} placeholder="BSQ-1" className="border rounded-xl px-2.5 py-2 text-xs bg-white" />
-                  <input required type="date" value={bsqDate} onChange={(e) => setBsqDate(e.target.value)} className="border rounded-xl px-2.5 py-2 text-xs bg-white" />
-                  <select value={bsqSem} onChange={(e) => setBsqSem(e.target.value)} className="border rounded-xl px-2.5 py-2 text-xs bg-white">
-                    <option value="1">1-ci yarımil</option>
-                    <option value="2">2-ci yarımil</option>
-                  </select>
-                  <button type="submit" className="px-3 py-2 rounded-xl bg-[#3478DB] text-white text-xs font-bold">BSQ Aktiv Et</button>
+                <form onSubmit={addBsqPeriod} className="space-y-3 bg-[#EAF2FF]/60 p-3.5 rounded-xl border border-[#3478DB]/25">
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                    <input required value={bsqTitle} onChange={(e) => setBsqTitle(e.target.value)} placeholder="BSQ-1" className="border rounded-xl px-2.5 py-2 text-xs bg-white" />
+                    <input required type="date" value={bsqDate} onChange={(e) => setBsqDate(e.target.value)} className="border rounded-xl px-2.5 py-2 text-xs bg-white" />
+                    <select value={bsqSem} onChange={(e) => setBsqSem(e.target.value)} className="border rounded-xl px-2.5 py-2 text-xs bg-white">
+                      <option value="1">1-ci yarımil</option>
+                      <option value="2">2-ci yarımil</option>
+                    </select>
+                    <button type="submit" className="px-3 py-2 rounded-xl bg-[#3478DB] text-white text-xs font-bold">BSQ Aktiv Et</button>
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-600 mb-1.5">
+                      <span className="font-semibold">Hansı siniflərdə açılsın? ({bsqTargetClasses.length ? `${bsqTargetClasses.length} sinif seçilib` : 'Boş qalsa bütün siniflər'})</span>
+                      {bsqTargetClasses.length > 0 && (
+                        <button type="button" onClick={() => setBsqTargetClasses([])} className="text-rose-600 font-semibold hover:underline">Hamısını təmizlə</button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                      {[...new Set([...schoolClasses.map((sc) => sc.class_name), ...students.map((st) => st.class_name)].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'az', { numeric: true })).map((c) => {
+                        const sel = bsqTargetClasses.includes(c);
+                        return (
+                          <button
+                            key={c}
+                            type="button"
+                            onClick={() => setBsqTargetClasses((prev) => sel ? prev.filter((x) => x !== c) : [...prev, c])}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${sel ? 'bg-[#172B4D] text-white border-[#172B4D]' : 'bg-white text-slate-700 border-slate-200 hover:bg-blue-50'}`}
+                          >
+                            {c}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </form>
                 <h4 className="font-bold text-slate-800 text-xs uppercase pt-2">Mövcud KSQ və BSQ Tarixləri ({ksqPeriods.length})</h4>
                 <div className="divide-y max-h-80 overflow-y-auto">
                   {filterBySchool(ksqPeriods).map((k) => (
                     <div key={k.id} className="py-2.5 flex justify-between items-center text-sm gap-2">
-                      <span><strong>[{k.eval_type || 'KSQ'}] {k.title}</strong> ({k.semester || 1}-ci yarımil)</span>
+                      <div><span><strong>[{k.eval_type || 'KSQ'}] {k.title}</strong> ({k.semester || 1}-ci yarımil)</span>{Array.isArray(k.target_classes) && k.target_classes.length > 0 && <div className="text-[11px] text-[#3478DB] font-semibold mt-0.5">Siniflər: {k.target_classes.join(', ')}</div>}</div>
                       <div className="flex items-center gap-3 shrink-0">
                         <span className="text-slate-500 font-mono text-xs">{k.ksq_date}</span>
                         <button onClick={() => deleteKsqPeriod(k.id)} className="text-rose-500 hover:text-rose-700" title="Sil">

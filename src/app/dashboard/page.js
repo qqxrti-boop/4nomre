@@ -35,6 +35,15 @@ const MENU_ITEMS = [
   { id: 'profile', label: 'Profilim', icon: User },
 ];
 
+function getGradeMeta(g) {
+  const n = Number(g);
+  if (n === 5) return { text: '5 (Əla)', cls: 'bg-emerald-50 text-[#159B75] border-emerald-200' };
+  if (n === 4) return { text: '4 (Yaxşı)', cls: 'bg-[#EAF2FF] text-[#3478DB] border-blue-200' };
+  if (n === 3) return { text: '3 (Kafi)', cls: 'bg-amber-50 text-amber-700 border-amber-200' };
+  if (n === 2) return { text: '2 (Qeyri-kafi)', cls: 'bg-rose-50 text-rose-700 border-rose-200' };
+  return null;
+}
+
 function normClass(c = '') {
   return String(c || '').trim().toLowerCase().replace(/\s+/g, '');
 }
@@ -265,16 +274,21 @@ export default function TeacherDashboard() {
     setRefreshing(false);
   }
 
-  const selectedPeriodObj = ksqPeriods.find((p) => p.id === entryPeriodId) || ksqPeriods[0] || null;
+  const visiblePeriodsForEntryClass = ksqPeriods.filter((p) => {
+    if ((p.eval_type || 'KSQ') !== 'BSQ') return true;
+    if (!Array.isArray(p.target_classes) || p.target_classes.length === 0) return true;
+    return p.target_classes.some((tc) => normClass(tc) === normClass(entryClass));
+  });
+  const selectedPeriodObj = visiblePeriodsForEntryClass.find((p) => p.id === entryPeriodId) || visiblePeriodsForEntryClass[0] || null;
   const entryModeType = selectedPeriodObj?.eval_type || 'KSQ';
-  const filteredPeriods = ksqPeriods;
+  const filteredPeriods = visiblePeriodsForEntryClass;
 
   useEffect(() => {
-    if (activeTab === 'ksq_entry' && filteredPeriods.length > 0) {
-      const stillValid = filteredPeriods.some((p) => p.id === entryPeriodId);
-      if (!stillValid) setEntryPeriodId(filteredPeriods[0].id);
+    if (activeTab === 'ksq_entry' && visiblePeriodsForEntryClass.length > 0) {
+      const stillValid = visiblePeriodsForEntryClass.some((p) => p.id === entryPeriodId);
+      if (!stillValid) setEntryPeriodId(visiblePeriodsForEntryClass[0].id);
     }
-  }, [activeTab, ksqPeriods.length]);
+  }, [activeTab, entryClass, ksqPeriods.length]);
 
   async function saveOrUpdateKsqSlot(slotNum, dateVal) {
     const title = `KSQ ${slotNum}`;
@@ -1327,14 +1341,18 @@ export default function TeacherDashboard() {
                             <label className="text-[11px] font-bold text-slate-600">KSQ / BSQ Tarixi</label>
                             <div className="flex items-center gap-2 text-[10px] font-bold">
                               <button type="button" onClick={() => setShowKsqForm(!showKsqForm)} className="text-[#3478DB] hover:underline">+ Yeni Tarix</button>
-                              <button type="button" onClick={() => setShowEditDateBox(!showEditDateBox)} className="text-amber-600 hover:underline">Tarixi Dəyiş</button>
-                              {selectedPeriodObj && (
-                                <button type="button" onClick={() => deleteKsqPeriod(selectedPeriodObj.id)} className="text-rose-600 hover:underline">Tarixi Sil</button>
+                              {selectedPeriodObj?.eval_type !== 'BSQ' && (
+                                <>
+                                  <button type="button" onClick={() => setShowEditDateBox(!showEditDateBox)} className="text-amber-600 hover:underline">Tarixi Dəyiş</button>
+                                  {selectedPeriodObj && (
+                                    <button type="button" onClick={() => deleteKsqPeriod(selectedPeriodObj.id)} className="text-rose-600 hover:underline">Tarixi Sil</button>
+                                  )}
+                                </>
                               )}
                             </div>
                           </div>
                           <select value={entryPeriodId} onChange={(e) => setEntryPeriodId(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold">
-                            {ksqPeriods.map((p) => <option key={p.id} value={p.id}>[{p.eval_type || 'KSQ'}] {p.title} ({p.ksq_date})</option>)}
+                            {visiblePeriodsForEntryClass.map((p) => <option key={p.id} value={p.id}>[{p.eval_type || 'KSQ'}] {p.title} ({p.ksq_date})</option>)}
                           </select>
                         </div>
                       </div>
@@ -1370,7 +1388,7 @@ export default function TeacherDashboard() {
                           <span className="text-rose-600">Qırmızı = Yarımçıq qalan KSQ</span>
                         </div>
                         <div className="flex flex-wrap gap-2">
-                          {ksqPeriods.map((p) => {
+                          {visiblePeriodsForEntryClass.map((p) => {
                             const sub = submissions.find((s) => s.subject === entrySubject && s.class_name === entryClass && s.ksq_period_id === p.id);
                             const totalSt = entryStudents.length;
                             const filledSt = sub
@@ -1493,7 +1511,14 @@ export default function TeacherDashboard() {
                                     className="w-24 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs disabled:bg-slate-100"
                                   />
                                 </td>
-                                <td className="p-3 text-center font-bold text-[#3478DB]">{g ?? '—'}</td>
+                                <td className="p-3 text-center">
+                                  {(() => {
+                                    const gm = g ? getGradeMeta(g) : null;
+                                    return gm ? (
+                                      <span className={`inline-block px-2 py-0.5 rounded-lg border text-[11px] font-bold whitespace-nowrap ${gm.cls}`}>{gm.text}</span>
+                                    ) : <span className="text-slate-400 font-bold">—</span>;
+                                  })()}
+                                </td>
                               </tr>
                             );
                           })}

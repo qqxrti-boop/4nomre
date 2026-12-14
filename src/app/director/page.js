@@ -65,6 +65,7 @@ export default function DirectorPanel() {
 
   // Filters & Selections
   const [unifiedClass, setUnifiedClass] = useState('');
+  const [bsqForm, setBsqForm] = useState({ title: 'BSQ 1', ksq_date: new Date().toISOString().slice(0, 10), semester: '1', target_classes: [] });
   const [selectedUnifiedSubject, setSelectedUnifiedSubject] = useState(null);
   const [studSearch, setStudSearch] = useState('');
   const [studClassFilter, setStudClassFilter] = useState('');
@@ -337,6 +338,28 @@ export default function DirectorPanel() {
   const quantityPctAll = graded.length
     ? ((graded.filter((s) => (s.grade || calculateGrade(s.score)) >= 3).length / graded.length) * 100).toFixed(1)
     : '0.0';
+
+  async function handleDirectorAddBsq(e) {
+    e.preventDefault();
+    if (!bsqForm.title.trim() || !bsqForm.ksq_date) return;
+    const sid = profile?.school_id;
+    const { error } = await supabase.from('ksq_periods').insert({
+      school_id: sid,
+      title: bsqForm.title.trim(),
+      ksq_date: bsqForm.ksq_date,
+      eval_type: 'BSQ',
+      semester: Number(bsqForm.semester || 1),
+      target_classes: bsqForm.target_classes,
+    });
+    if (error) { alert(error.message); return; }
+    setBsqForm({ title: 'BSQ 1', ksq_date: new Date().toISOString().slice(0, 10), semester: '1', target_classes: [] });
+    await refreshAll(profile);
+  }
+
+  async function handleDirectorDeletePeriod(id) {
+    await supabase.from('ksq_periods').delete().eq('id', id);
+    await refreshAll(profile);
+  }
 
   async function saveDirectorObservation(e) {
     e.preventDefault();
@@ -803,6 +826,58 @@ export default function DirectorPanel() {
           {/* UNIFIED CLASS MATRIX */}
           {tab === 'unified' && (
             <div className="space-y-4">
+              {/* BSQ Tarixləri Aç (Direktor / Rəhbərlik) */}
+              <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-3">
+                <div>
+                  <h3 className="text-sm font-bold text-[#172B4D]">BSQ Tarixlərini Aç və Sinifləri Təyin Et</h3>
+                  <p className="text-xs text-slate-500">BSQ tarixlərini yalnız rəhbərlik (Direktor / Müavin / Admin) açır; seçilmiş siniflərin müəllimləri həmin BSQ-ni görəcək.</p>
+                </div>
+                <form onSubmit={handleDirectorAddBsq} className="space-y-3 bg-[#EAF2FF]/50 p-3.5 rounded-xl border border-[#3478DB]/20">
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                    <input required value={bsqForm.title} onChange={(e) => setBsqForm({ ...bsqForm, title: e.target.value })} placeholder="BSQ 1" className="border rounded-xl px-3 py-2 text-xs bg-white" />
+                    <input required type="date" value={bsqForm.ksq_date} onChange={(e) => setBsqForm({ ...bsqForm, ksq_date: e.target.value })} className="border rounded-xl px-3 py-2 text-xs bg-white" />
+                    <select value={bsqForm.semester} onChange={(e) => setBsqForm({ ...bsqForm, semester: e.target.value })} className="border rounded-xl px-3 py-2 text-xs bg-white">
+                      <option value="1">1-ci yarımil</option>
+                      <option value="2">2-ci yarımil</option>
+                    </select>
+                    <button type="submit" className="px-3 py-2 rounded-xl bg-[#3478DB] text-white text-xs font-bold">BSQ Aç</button>
+                  </div>
+                  <div>
+                    <div className="text-[11px] font-semibold text-slate-600 mb-1.5">
+                      Siniflər ({bsqForm.target_classes.length ? bsqForm.target_classes.join(', ') : 'Boş qalsa bütün siniflər'})
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {allClasses.map((c) => {
+                        const sel = bsqForm.target_classes.includes(c);
+                        return (
+                          <button
+                            key={c}
+                            type="button"
+                            onClick={() => setBsqForm((prev) => ({
+                              ...prev,
+                              target_classes: sel ? prev.target_classes.filter((x) => x !== c) : [...prev.target_classes, c],
+                            }))}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${sel ? 'bg-[#172B4D] text-white border-[#172B4D]' : 'bg-white text-slate-700 border-slate-200 hover:bg-blue-50'}`}
+                          >
+                            {c}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </form>
+                {periods.filter((p) => p.eval_type === 'BSQ').length > 0 && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {periods.filter((p) => p.eval_type === 'BSQ').map((p) => (
+                      <div key={p.id} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#F4F7FB] border border-slate-200 text-xs">
+                        <span className="font-bold text-[#172B4D]">{p.title} ({p.ksq_date})</span>
+                        <span className="text-slate-500">{Array.isArray(p.target_classes) && p.target_classes.length ? `Siniflər: ${p.target_classes.join(', ')}` : 'Bütün siniflər'}</span>
+                        <button type="button" onClick={() => handleDirectorDeletePeriod(p.id)} className="text-rose-600 font-bold hover:underline">Sil</button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
               <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-lg font-bold text-[#172B4D]">KSQ və BSQ Nəticələrini İzlə</h2>
