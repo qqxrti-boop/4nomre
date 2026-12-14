@@ -63,6 +63,7 @@ export default function DirectorPanel() {
   const [profiles, setProfiles] = useState([]);
   const [submissions, setSubmissions] = useState([]);
   const [scores, setScores] = useState([]);
+  const [periods, setPeriods] = useState([]);
   const [devPlans, setDevPlans] = useState([]);
   const [observations, setObservations] = useState([]);
   const [obsFilter, setObsFilter] = useState('all'); // all | mine | deputy
@@ -126,6 +127,7 @@ export default function DirectorPanel() {
         { data: profData },
         { data: subData },
         { data: scData },
+        { data: periodData },
         { data: dpData },
         { data: obsData },
         { data: pracData },
@@ -137,7 +139,8 @@ export default function DirectorPanel() {
         supabase.from('subjects').select('*').order('name'),
         supabase.from('profiles').select('*').order('full_name'),
         supabase.from('ksq_submissions').select('*, profiles(full_name), ksq_periods(title, ksq_date, eval_type, semester)').order('confirmed_at', { ascending: false }),
-        supabase.from('ksq_scores').select('score, grade, is_absent, student_id, submission_id, students(full_name, utis_code, class_name), ksq_submissions(subject, class_name, ksq_period_id, ksq_periods(title, ksq_date, eval_type))'),
+        supabase.from('ksq_scores').select('score, grade, is_absent, student_id, submission_id, students(full_name, utis_code, class_name), ksq_submissions(subject, class_name, ksq_period_id, ksq_periods(title, ksq_date, eval_type, semester))'),
+        supabase.from('ksq_periods').select('*').order('ksq_date', { ascending: false }),
         supabase.from('development_plans').select('*, assignee:profiles!development_plans_assigned_to_fkey(full_name, role)').order('created_at', { ascending: false }),
         supabase.from('lesson_observations').select('*, teacher:profiles!lesson_observations_teacher_id_fkey(full_name), observer:profiles!lesson_observations_observer_id_fkey(full_name, role)').order('observation_date', { ascending: false }),
         supabase.from('successful_practices').select('*, author:profiles!successful_practices_author_id_fkey(full_name)').order('created_at', { ascending: false }),
@@ -151,6 +154,7 @@ export default function DirectorPanel() {
       setProfiles(profData || []);
       setSubmissions(subData || []);
       setScores(scData || []);
+      setPeriods(periodData || []);
       setDevPlans(dpData || []);
       setObservations(obsData || []);
       setPractices(pracData || []);
@@ -1035,42 +1039,112 @@ export default function DirectorPanel() {
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
                         <div>
                           <h3 className="text-lg font-bold text-[#172B4D]">{selectedStudent.full_name}</h3>
-                          <p className="text-xs text-slate-500">{selectedStudent.class_name} sinfi • UTİS: {selectedStudent.utis_code}</p>
+                          <p className="text-xs text-slate-500">{selectedStudent.class_name} sinfi • UTİS: {selectedStudent.utis_code} • Qiymətləndirmə sayı: {devMap.totalAssessments}</p>
                         </div>
-                        {devMap.needsSupportNotice && (
-                          <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold">
-                            Əlavə metodik dəstək tövsiyə olunur
-                          </span>
-                        )}
+                        <div className="flex flex-wrap items-center gap-2">
+                          {devMap.riskLevel === 'high' && (
+                            <span className="px-3 py-1 rounded-full bg-rose-100 text-rose-700 text-xs font-bold">Yüksək dəstək prioriteti</span>
+                          )}
+                          {devMap.riskLevel === 'medium' && (
+                            <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold">Nəzarət və dəstək tövsiyə olunur</span>
+                          )}
+                          {devMap.riskLevel === 'low' && (
+                            <span className="px-3 py-1 rounded-full bg-emerald-100 text-[#159B75] text-xs font-bold">Sabit / Yaxşı inkişaf</span>
+                          )}
+                        </div>
                       </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                        <div className="p-3 rounded-xl bg-[#F4F7FB] border border-slate-200/80">
+                          <p className="text-[11px] text-slate-500 font-semibold">Ümumi Orta</p>
+                          <p className="text-lg font-extrabold text-[#172B4D] mt-0.5">{devMap.overallAvg ?? '—'} <span className="text-xs font-bold text-[#3478DB]">{devMap.overallGrade ? `(${devMap.overallGrade})` : ''}</span></p>
+                        </div>
+                        <div className="p-3 rounded-xl bg-[#EAF2FF]/60 border border-[#3478DB]/20">
+                          <p className="text-[11px] text-slate-600 font-semibold">KSQ / BSQ Orta</p>
+                          <p className="text-sm font-extrabold text-[#172B4D] mt-1">{devMap.ksqOverallAvg ?? '—'} / {devMap.bsqOverallAvg ?? '—'}</p>
+                        </div>
+                        <div className="p-3 rounded-xl bg-[#159B75]/10 border border-[#159B75]/20">
+                          <p className="text-[11px] text-[#159B75] font-semibold">Güclü Fənlər</p>
+                          <p className="text-sm font-extrabold text-[#159B75] mt-1">{devMap.strongSubjects.length} fənn</p>
+                        </div>
+                        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200">
+                          <p className="text-[11px] text-rose-700 font-semibold">Qaib Sayı</p>
+                          <p className="text-lg font-extrabold text-rose-700 mt-0.5">{devMap.absentTotal ?? 0}</p>
+                        </div>
+                      </div>
+
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                         <div className="p-3 rounded-xl bg-[#159B75]/10 border border-[#159B75]/20">
-                          <p className="font-bold text-[#159B75]">Güclü fənlər</p>
+                          <p className="font-bold text-[#159B75]">Güclü fənlər (≥{rules.priority_green_avg})</p>
                           <p className="mt-1 text-slate-700">{devMap.strongSubjects.length ? devMap.strongSubjects.map((x) => `${x.subject} (${x.avg})`).join(', ') : 'Hələ müəyyən edilməyib'}</p>
                         </div>
                         <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
-                          <p className="font-bold text-amber-800">Dəstək tələb edən fənlər</p>
+                          <p className="font-bold text-amber-800">Dəstək tələb edən fənlər (&lt;{rules.priority_red_avg})</p>
                           <p className="mt-1 text-slate-700">{devMap.needsSupportSubjects.length ? devMap.needsSupportSubjects.map((x) => `${x.subject} (${x.avg})`).join(', ') : 'Yoxdur'}</p>
                         </div>
                       </div>
+
+                      {devMap.topRecommendations?.length > 0 && (
+                        <div className="p-3.5 rounded-xl bg-[#EAF2FF]/60 border border-[#3478DB]/25 space-y-1.5 text-xs">
+                          <p className="font-bold text-[#172B4D] flex items-center gap-1.5"><Target className="w-3.5 h-3.5 text-[#3478DB]" /> Fərdi İnkişaf Tövsiyələri</p>
+                          <ul className="list-disc pl-4 space-y-1 text-slate-700">
+                            {devMap.topRecommendations.map((rec, idx) => <li key={idx}>{rec}</li>)}
+                          </ul>
+                        </div>
+                      )}
+
                       <div className="overflow-x-auto"><table className="w-full text-left text-xs">
                         <thead>
                           <tr className="bg-[#F4F7FB] border-b uppercase text-slate-600">
-                            <th className="py-2 px-3">Fənn</th>
-                            <th className="py-2 px-3">Orta Bal</th>
-                            <th className="py-2 px-3">Dinamika</th>
-                            <th className="py-2 px-3">Yarımillik</th>
+                            <th className="py-2 px-3">Fənn &amp; Gedişat</th>
+                            <th className="py-2 px-3 text-center">KSQ / BSQ</th>
+                            <th className="py-2 px-3 text-center">Siniflə Fərq</th>
+                            <th className="py-2 px-3 text-center">I / II Yarımil</th>
+                            <th className="py-2 px-3 text-center">İllik</th>
+                            <th className="py-2 px-3 text-center">Dinamika</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y">
                           {devMap.subjectRows.length ? devMap.subjectRows.map((r) => (
-                            <tr key={r.subject}>
-                              <td className="py-2 px-3 font-bold">{r.subject}</td>
-                              <td className="py-2 px-3">{r.avg ?? '—'}</td>
-                              <td className="py-2 px-3">{r.delta !== null ? (r.delta >= 0 ? `+${r.delta}` : r.delta) : '—'}</td>
-                              <td className="py-2 px-3 font-bold">{r.sem.semScore ?? '—'} ({r.sem.semGrade ?? '—'})</td>
+                            <tr key={r.subject} className="align-top hover:bg-[#F4F7FB]/50">
+                              <td className="py-2.5 px-3">
+                                <div className="font-bold text-[#172B4D]">{r.subject} <span className="text-[11px] font-semibold text-[#3478DB]">({r.avg ?? '—'} bal)</span></div>
+                                <div className="flex flex-wrap gap-1 mt-1">
+                                  {r.timeline.map((t, idx) => (
+                                    <span key={idx} className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${t.evalType === 'BSQ' ? 'bg-purple-100 text-purple-800' : 'bg-slate-100 text-slate-700'}`}>
+                                      {t.title}: {t.score}
+                                    </span>
+                                  ))}
+                                  {r.absentCount > 0 && (
+                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-100 text-rose-700">Qaib: {r.absentCount}</span>
+                                  )}
+                                </div>
+                                <p className="text-[11px] text-slate-500 mt-1">{r.recommendation}</p>
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-semibold">{r.ksqAvg ?? '—'} / {r.bsqAvg ?? '—'}</td>
+                              <td className="py-2.5 px-3 text-center">
+                                {r.diffFromClass !== null ? (
+                                  <span className={`px-2 py-0.5 rounded-full font-bold ${r.diffFromClass >= 0 ? 'bg-emerald-50 text-[#159B75]' : 'bg-rose-50 text-rose-700'}`}>
+                                    {r.diffFromClass >= 0 ? `+${r.diffFromClass}` : r.diffFromClass}
+                                  </span>
+                                ) : '—'}
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-semibold">
+                                <div>I: {r.sem1?.semScore ?? '—'} {r.sem1?.semGrade ? `(${r.sem1.semGrade})` : ''}</div>
+                                <div>II: {r.sem2?.semScore ?? '—'} {r.sem2?.semGrade ? `(${r.sem2.semGrade})` : ''}</div>
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-bold text-[#172B4D]">
+                                {r.annualScore !== null ? `${r.annualScore} (${r.annualGrade})` : `${r.sem.semScore ?? '—'} (${r.sem.semGrade ?? '—'})`}
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-bold">
+                                {r.delta !== null ? (
+                                  <span className={r.delta >= 0 ? 'text-[#159B75]' : 'text-rose-600'}>
+                                    {r.delta >= 0 ? `+${r.delta}` : r.delta}
+                                  </span>
+                                ) : '—'}
+                              </td>
                             </tr>
-                          )) : <tr><td colSpan="4" className="py-6 text-center text-slate-400">Bu şagird üçün hələ qiymət yoxdur.</td></tr>}
+                          )) : <tr><td colSpan="6" className="py-6 text-center text-slate-400">Bu şagird üçün hələ qiymət yoxdur.</td></tr>}
                         </tbody>
                       </table></div>
                     </>

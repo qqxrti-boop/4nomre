@@ -9,7 +9,7 @@ import {
   UploadCloud, Download, History, Settings, MessageSquare,
   BarChart3, ArrowLeft, Pencil, Trash2, CheckCircle2, Printer,
   Layers, Plus, ExternalLink, Share2, X, GraduationCap, Award, Menu,
-  Search, RefreshCw, TrendingUp, BookOpen, Eye, Sliders, Database, Upload
+  Search, RefreshCw, TrendingUp, BookOpen, Eye, EyeOff, Sliders, Database, Upload
 } from 'lucide-react';
 
 export default function DedicatedAdminPanel() {
@@ -68,6 +68,20 @@ export default function DedicatedAdminPanel() {
   const [lockSearch, setLockSearch] = useState('');
   const [userSearch, setUserSearch] = useState('');
   const [userRoleFilter, setUserRoleFilter] = useState('ALL');
+  const [selectedUserId, setSelectedUserId] = useState('');
+  const [blurStudents, setBlurStudents] = useState(false);
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setBlurStudents(localStorage.getItem('quba04_blur_students') === '1');
+    }
+  }, []);
+  function toggleBlurStudents() {
+    setBlurStudents((prev) => {
+      const next = !prev;
+      if (typeof window !== 'undefined') localStorage.setItem('quba04_blur_students', next ? '1' : '0');
+      return next;
+    });
+  }
   const [studSearch, setStudSearch] = useState('');
 
   // Services form
@@ -724,6 +738,18 @@ export default function DedicatedAdminPanel() {
               </div>
             )}
             <button
+              onClick={toggleBlurStudents}
+              title={blurStudents ? 'Şagird adlarını göstər' : 'Şagird adlarını bulanıqlaşdır'}
+              className={`p-2 sm:px-3 sm:py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition border ${
+                blurStudents
+                  ? 'bg-amber-400/20 border-amber-300/40 text-amber-100 hover:bg-amber-400/30'
+                  : 'bg-white/10 border-white/15 text-[#EAF2FF] hover:bg-white/20'
+              }`}
+            >
+              {blurStudents ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">{blurStudents ? 'Adlar: Bulanıq' : 'Adlar: Açıq'}</span>
+            </button>
+            <button
               onClick={refreshAll}
               disabled={refreshing}
               title="Məlumatları yenilə"
@@ -1058,7 +1084,17 @@ export default function DedicatedAdminPanel() {
 
                   <div className="flex flex-wrap justify-between items-center gap-2">
                     <h2 className="font-bold text-[#172B4D]">Şagirdlər ({filteredStudentsList.length} / {visibleStudents.length})</h2>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={toggleBlurStudents}
+                        className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+                          blurStudents ? 'bg-amber-50 border-amber-300 text-amber-800' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        {blurStudents ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        {blurStudents ? 'Adları Göstər' : 'Adları Bulanıqlaşdır'}
+                      </button>
                       <div className="relative">
                         <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
                         <input
@@ -1095,7 +1131,7 @@ export default function DedicatedAdminPanel() {
                           <tr key={s.id} className="hover:bg-[#F4F7FB]/60">
                             <td className="py-2 px-3 font-bold text-[#172B4D]">{s.class_name}</td>
                             <td className="py-2 px-3 font-mono">{s.utis_code}</td>
-                            <td className="py-2 px-3 font-medium">{s.full_name}</td>
+                            <td className={`py-2 px-3 font-medium ${blurStudents ? 'blur-sm select-none' : ''}`}>{s.full_name}</td>
                             <td className="py-2 px-3 text-right space-x-2">
                               <button onClick={() => { setStudFormId(s.id); setStudUtis(s.utis_code); setStudName(s.full_name); setStudClass(s.class_name); }} className="text-[#3478DB] hover:underline font-semibold">Redaktə</button>
                               <button onClick={() => deleteStudent(s.id)} className="text-rose-600 hover:underline font-semibold">Sil</button>
@@ -1295,7 +1331,7 @@ export default function DedicatedAdminPanel() {
                     <tr key={l.id} className="hover:bg-[#F4F7FB]/50">
                       <td className="py-2.5 px-4 text-xs text-slate-500">{new Date(l.created_at).toLocaleString('az-AZ')}</td>
                       <td className="py-2.5 px-4 font-medium text-[#172B4D]">{l.profiles?.full_name || '—'}</td>
-                      <td className="py-2.5 px-4">{l.students?.full_name} ({l.students?.class_name})</td>
+                      <td className="py-2.5 px-4"><span className={blurStudents ? 'blur-sm select-none inline-block' : ''}>{l.students?.full_name}</span> ({l.students?.class_name})</td>
                       <td className="py-2.5 px-4 font-mono text-xs">{l.old_score ?? '—'} → <strong>{l.new_score ?? 'Qaib'}</strong></td>
                       <td className="py-2.5 px-4 text-xs text-slate-500">{l.note}</td>
                     </tr>
@@ -1334,79 +1370,117 @@ export default function DedicatedAdminPanel() {
           )}
 
           {/* TAB: USERS */}
-          {tab === 'users' && (
-            <div className="space-y-4">
-              <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
-                <div className="relative flex-1 min-w-[200px]">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                  <input
-                    value={userSearch}
-                    onChange={(e) => setUserSearch(e.target.value)}
-                    placeholder="Ad, soyad və ya e-poçt axtar..."
-                    className="w-full border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-xs bg-[#F4F7FB]/60"
-                  />
+          {tab === 'users' && (() => {
+            const selectedUser = filteredUsers.find((u) => u.id === selectedUserId) || filteredUsers[0] || null;
+            const roleLabelMap = { teacher: 'Müəllim', deputy: 'Müavin', director: 'Direktor', administrator: 'Rəhbər' };
+            return (
+              <div className="space-y-4">
+                <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4">
+                  <div>
+                    <h2 className="font-bold text-[#172B4D]">İstifadəçilərin İdarəedilməsi</h2>
+                    <p className="text-xs text-slate-500">Axtarış və ya seçim qutusu vasitəsilə istədiyiniz müəllimi və ya rəhbər şəxsi seçib tənzimləyin.</p>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                    <div className="relative md:col-span-4">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                      <input
+                        value={userSearch}
+                        onChange={(e) => setUserSearch(e.target.value)}
+                        placeholder="Ad, soyad və ya e-poçt..."
+                        className="w-full border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-xs bg-[#F4F7FB]/60"
+                      />
+                    </div>
+                    <select
+                      value={userRoleFilter}
+                      onChange={(e) => setUserRoleFilter(e.target.value)}
+                      className="md:col-span-3 border border-slate-200 rounded-xl px-3 py-2 text-xs bg-white font-semibold"
+                    >
+                      <option value="ALL">Bütün rollar ({visibleProfiles.length})</option>
+                      <option value="teacher">Müəllimlər</option>
+                      <option value="deputy">Müavinlər</option>
+                      <option value="director">Direktor</option>
+                      <option value="administrator">Rəhbər</option>
+                    </select>
+                    <select
+                      value={selectedUser?.id || ''}
+                      onChange={(e) => setSelectedUserId(e.target.value)}
+                      className="md:col-span-5 border border-[#3478DB]/40 rounded-xl px-3 py-2 text-xs bg-[#EAF2FF]/40 font-bold text-[#172B4D]"
+                    >
+                      {filteredUsers.length ? filteredUsers.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.full_name} — {roleLabelMap[u.role] || u.role} {u.is_active === false ? '(Bloklanıb)' : ''}
+                        </option>
+                      )) : <option value="">İstifadəçi tapılmadı</option>}
+                    </select>
+                  </div>
                 </div>
-                <select value={userRoleFilter} onChange={(e) => setUserRoleFilter(e.target.value)} className="border border-slate-200 rounded-xl px-3 py-2 text-xs bg-white font-semibold">
-                  <option value="ALL">Bütün rollar ({visibleProfiles.length})</option>
-                  <option value="teacher">Müəllimlər</option>
-                  <option value="deputy">Müavinlər</option>
-                  <option value="director">Direktor</option>
-                  <option value="administrator">Rəhbər</option>
-                </select>
+
+                {selectedUser ? (
+                  <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm space-y-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
+                      <div>
+                        <h3 className="text-lg font-extrabold text-[#172B4D]">{selectedUser.full_name}</h3>
+                        <p className="text-xs text-slate-500">{selectedUser.email} • Mobil: {selectedUser.phone || '—'}</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className={`px-3 py-1 rounded-full text-xs font-bold ${selectedUser.is_active === false ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-[#159B75]'}`}>
+                          {selectedUser.is_active === false ? 'Bloklanıb' : 'Aktiv'}
+                        </span>
+                        {selectedUser.id !== profile?.id && (
+                          <button
+                            onClick={() => toggleUserActive(selectedUser.id, selectedUser.is_active)}
+                            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${selectedUser.is_active === false ? 'bg-[#159B75] text-white' : 'bg-rose-600 text-white hover:bg-rose-700'}`}
+                          >
+                            {selectedUser.is_active === false ? 'Bloku Aç' : 'Hesabı Blokla'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="p-4 rounded-xl bg-[#F4F7FB] border border-slate-200/80 space-y-2">
+                        <label className="block text-xs font-bold text-slate-600">Sistem Rolu</label>
+                        <select
+                          value={selectedUser.role}
+                          disabled={!isSuper}
+                          onChange={(e) => updateUserRole(selectedUser.id, e.target.value)}
+                          className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm font-semibold bg-white"
+                        >
+                          <option value="teacher">Müəllim</option>
+                          <option value="deputy">Müavin</option>
+                          <option value="director">Direktor</option>
+                          {isSuper && <option value="administrator">Rəhbər</option>}
+                        </select>
+                      </div>
+
+                      <div className="p-4 rounded-xl bg-[#F4F7FB] border border-slate-200/80 space-y-2">
+                        <label className="block text-xs font-bold text-slate-600">Həvalə olunmuş siniflər</label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            placeholder="məs: 5a, 5b"
+                            value={classAssignEdits[selectedUser.id] ?? (Array.isArray(selectedUser.assigned_classes) ? selectedUser.assigned_classes.join(', ') : '')}
+                            onChange={(e) => setClassAssignEdits({ ...classAssignEdits, [selectedUser.id]: e.target.value })}
+                            className="flex-1 border border-slate-200 rounded-xl px-3 py-2 text-sm bg-white"
+                          />
+                          <button
+                            onClick={() => saveAssignedClasses(selectedUser.id)}
+                            className="px-4 py-2 rounded-xl bg-[#3478DB] hover:bg-[#172B4D] text-white text-xs font-bold transition"
+                          >
+                            Saxla
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="bg-white rounded-2xl border border-slate-200/80 p-8 text-center text-sm text-slate-400">
+                    Filtrə uyğun istifadəçi tapılmadı.
+                  </div>
+                )}
               </div>
-              <div className="bg-white rounded-2xl border border-slate-200/80 overflow-x-auto shadow-sm">
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr className="bg-[#F4F7FB] border-b text-xs text-slate-600 uppercase">
-                      <th className="py-3 px-4">Ad Soyad</th>
-                      <th className="py-3 px-4">Mobil</th>
-                      <th className="py-3 px-4">Rol</th>
-                      <th className="py-3 px-4">Həvalə olunmuş siniflər</th>
-                      <th className="py-3 px-4">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {filteredUsers.map((p) => (
-                      <tr key={p.id} className="hover:bg-[#F4F7FB]/50">
-                        <td className="py-3 px-4 font-semibold text-[#172B4D]">{p.full_name}<div className="text-xs font-normal text-slate-400">{p.email}</div></td>
-                        <td className="py-3 px-4 text-xs">{p.phone || '—'}</td>
-                        <td className="py-3 px-4">
-                          <select value={p.role} disabled={!isSuper} onChange={(e) => updateUserRole(p.id, e.target.value)} className="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold bg-white">
-                            <option value="teacher">Müəllim</option>
-                            <option value="deputy">Müavin</option>
-                            <option value="director">Direktor</option>
-                            {isSuper && <option value="administrator">Rəhbər</option>}
-                          </select>
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="flex items-center gap-1.5">
-                            <input
-                              type="text"
-                              placeholder="məs: 5a, 5b"
-                              value={classAssignEdits[p.id] ?? (Array.isArray(p.assigned_classes) ? p.assigned_classes.join(', ') : '')}
-                              onChange={(e) => setClassAssignEdits({ ...classAssignEdits, [p.id]: e.target.value })}
-                              className="border border-slate-200 rounded-lg px-2 py-1 text-xs w-28"
-                            />
-                            <button onClick={() => saveAssignedClasses(p.id)} className="px-2 py-1 rounded-lg bg-[#EAF2FF] text-[#3478DB] text-[11px] font-semibold">Saxla</button>
-                          </div>
-                        </td>
-                        <td className="py-3 px-4">
-                          {p.id !== profile?.id && (
-                            <button
-                              onClick={() => toggleUserActive(p.id, p.is_active)}
-                              className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${p.is_active === false ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-[#159B75]'}`}
-                            >
-                              {p.is_active === false ? 'Bloklanıb (Aç)' : 'Aktiv (Blokla)'}
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* TAB: SERVICES */}
           {tab === 'services' && (
@@ -1637,7 +1711,7 @@ export default function DedicatedAdminPanel() {
                         {matchingScores.length ? matchingScores.map((sc, i) => (
                           <tr key={i}>
                             <td className="py-2 px-3 text-slate-500">{i + 1}</td>
-                            <td className="py-2 px-3 font-medium">{sc.students?.full_name}</td>
+                            <td className={`py-2 px-3 font-medium ${blurStudents ? 'blur-sm select-none' : ''}`}>{sc.students?.full_name}</td>
                             <td className="py-2 px-3">{sc.ksq_submissions?.subject}</td>
                             <td className="py-2 px-3 text-xs">{sc.ksq_submissions?.ksq_periods?.title}</td>
                             <td className="py-2 px-3 font-semibold">{sc.is_absent ? 'Qaib' : sc.score}</td>

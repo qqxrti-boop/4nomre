@@ -286,39 +286,173 @@ export function computeUnifiedClassMatrix(className, submissions = [], scores = 
 }
 
 export function computeStudentDevelopmentMap(student, scores = [], rules = DEFAULT_RULES) {
-  const stScores = scores.filter((sc) => sc.student_id === student.id && !sc.is_absent && sc.score !== null);
+  const r = { ...DEFAULT_RULES, ...(rules || {}) };
+  const redAvg = Number(r.priority_red_avg ?? 50);
+  const yellowAvg = Number(r.priority_yellow_avg ?? 65);
+  const greenAvg = Number(r.priority_green_avg ?? 75);
+
+  // Class-wide subject averages for benchmark comparison
+  const classBench = {};
+  scores.forEach((sc) => {
+    if (sc.is_absent || sc.score === null || sc.score === undefined) return;
+    const cls = sc.ksq_submissions?.class_name || sc.students?.class_name;
+    if (student?.class_name && cls !== student.class_name) return;
+    const subj = sc.ksq_submissions?.subject || 'Ümumi';
+    if (!classBench[subj]) classBench[subj] = { sum: 0, count: 0 };
+    classBench[subj].sum += Number(sc.score);
+    classBench[subj].count += 1;
+  });
+
+  const allStudentRows = scores.filter((sc) => sc.student_id === student.id);
+  const absentTotal = allStudentRows.filter((sc) => sc.is_absent).length;
+  const stScores = allStudentRows.filter((sc) => !sc.is_absent && sc.score !== null && sc.score !== undefined);
   const bySubject = {};
 
-  stScores.forEach((sc) => {
+  allStudentRows.forEach((sc) => {
     const subj = sc.ksq_submissions?.subject || 'Ümumi';
+    if (!bySubject[subj]) {
+      bySubject[subj] = {
+        subject: subj,
+        ksq: [],
+        bsq: [],
+        sem1Ksq: [],
+        sem1Bsq: [],
+        sem2Ksq: [],
+        sem2Bsq: [],
+        absentCount: 0,
+        timeline: [],
+      };
+    }
+    if (sc.is_absent) {
+      bySubject[subj].absentCount += 1;
+      return;
+    }
+    if (sc.score === null || sc.score === undefined) return;
+
+    const val = Number(sc.score);
     const evalType = sc.ksq_submissions?.ksq_periods?.eval_type || 'KSQ';
     const title = sc.ksq_submissions?.ksq_periods?.title || evalType;
     const date = sc.ksq_submissions?.ksq_periods?.ksq_date || '';
-    if (!bySubject[subj]) bySubject[subj] = { subject: subj, ksq: [], bsq: [], timeline: [] };
-    if (evalType === 'BSQ') bySubject[subj].bsq.push(Number(sc.score));
-    else bySubject[subj].ksq.push(Number(sc.score));
-    bySubject[subj].timeline.push({ title, evalType, date, score: Number(sc.score) });
+    const semester = Number(sc.ksq_submissions?.ksq_periods?.semester || 1);
+
+    if (evalType === 'BSQ') {
+      bySubject[subj].bsq.push(val);
+      if (semester === 2) bySubject[subj].sem2Bsq.push(val);
+      else bySubject[subj].sem1Bsq.push(val);
+    } else {
+      bySubject[subj].ksq.push(val);
+      if (semester === 2) bySubject[subj].sem2Ksq.push(val);
+      else bySubject[subj].sem1Ksq.push(val);
+    }
+    bySubject[subj].timeline.push({ title, evalType, date, semester, score: val });
   });
 
   const subjectRows = Object.values(bySubject).map((d) => {
     d.timeline.sort((a, b) => a.date.localeCompare(b.date));
     const bsqVal = d.bsq.length ? d.bsq[d.bsq.length - 1] : null;
-    const sem = computeSemesterResult(d.ksq, bsqVal, rules);
+    const sem1BsqVal = d.sem1Bsq.length ? d.sem1Bsq[d.sem1Bsq.length - 1] : null;
+    const sem2BsqVal = d.sem2Bsq.length ? d.sem2Bsq[d.sem2Bsq.length - 1] : null;
+
+    const sem1 = computeSemesterResult(d.sem1Ksq, sem1BsqVal, r);
+    const sem2 = computeSemesterResult(d.sem2Ksq, sem2BsqVal, r);
+    const sem = sem2.semScore !== null ? sem2 : (sem1.semScore !== null ? sem1 : computeSemesterResult(d.ksq, bsqVal, r));
+    const annualScore = sem1.semScore !== null && sem2.semScore !== null
+      ? Math.round((sem1.semScore + sem2.semScore) / 2)
+      : null;
+    const annualGrade = annualScore !== null ? calculateGradeWithRules(annualScore, r) : null;
+
     const allVals = d.timeline.map((t) => t.score);
     const avg = allVals.length ? Number((allVals.reduce((a, b) => a + b, 0) / allVals.length).toFixed(1)) : null;
+    const ksqAvg = d.ksq.length ? Number((d.ksq.reduce((a, b) => a + b, 0) / d.ksq.length).toFixed(1)) : null;
+    const bsqAvg = d.bsq.length ? Number((d.bsq.reduce((a, b) => a + b, 0) / d.bsq.length).toFixed(1)) : null;
     const delta = d.timeline.length >= 2
       ? Number((d.timeline[d.timeline.length - 1].score - d.timeline[d.timeline.length - 2].score).toFixed(1))
       : null;
-    return { ...d, avg, delta, sem };
+
+    const bench = classBench[d.subject];
+    const classSubjectAvg = bench && bench.count ? Number((bench.sum / bench.count).toFixed(1)) : null;
+    const diffFromClass = avg !== null && classSubjectAvg !== null ? Number((avg - classSubjectAvg).toFixed(1)) : null;
+
+    let recommendation = 'Mövzu üzrə sabit nəticə — davamlı izləmə tövsiyə olunur.';
+    if (d.absentCount >= 2) {
+      recommendation = `${d.absentCount} qaib qeydə alınıb — davamiyyət və buraxılmış mövzuların bərpası vacibdir.`;
+    } else if (avg !== null && avg < redAvg) {
+      recommendation = 'Təcili fərdi dəstək, əlavə məşğələ və təkrar KSQ monitorinqi tələb olunur.';
+    } else if (ksqAvg !== null && bsqAvg !== null && ksqAvg - bsqAvg >= 15) {
+      recommendation = 'KSQ-dən BSQ-yə kəskin eniş var — bölmələrarası ümumiləşdirici təkrar aparılmalıdır.';
+    } else if (delta !== null && delta <= -10) {
+      recommendation = 'Son qiymətləndirmədə eniş müşahidə olunur — çətin mövzular yenidən işlənməlidir.';
+    } else if (delta !== null && delta >= 10) {
+      recommendation = 'Müsbət dinamika var — mövcud öyrənmə tempini qorumaq tövsiyə olunur.';
+    } else if (avg !== null && avg >= greenAvg) {
+      recommendation = 'Yüksək nailiyyət — yaradıcı tapşırıqlar və olimpiada hazırlığı üçün uyğundur.';
+    } else if (avg !== null && avg < yellowAvg) {
+      recommendation = 'Orta nəticə — zəif qalan mövzular üzrə hədəfli tapşırıqlar verilməlidir.';
+    }
+
+    return {
+      ...d,
+      avg,
+      ksqAvg,
+      bsqAvg,
+      delta,
+      sem,
+      sem1,
+      sem2,
+      annualScore,
+      annualGrade,
+      classSubjectAvg,
+      diffFromClass,
+      recommendation,
+    };
   }).sort((a, b) => a.subject.localeCompare(b.subject));
 
-  const strongSubjects = subjectRows.filter((r) => r.avg !== null && r.avg >= Number(rules.priority_green_avg ?? 75));
-  const needsSupportSubjects = subjectRows.filter((r) => r.avg !== null && r.avg < Number(rules.priority_red_avg ?? 50));
+  const gradedVals = stScores.map((s) => Number(s.score));
+  const overallAvg = gradedVals.length ? Number((gradedVals.reduce((a, b) => a + b, 0) / gradedVals.length).toFixed(1)) : null;
+  const overallGrade = overallAvg !== null ? calculateGradeWithRules(overallAvg, r) : null;
+  const ksqAll = stScores.filter((s) => (s.ksq_submissions?.ksq_periods?.eval_type || 'KSQ') !== 'BSQ').map((s) => Number(s.score));
+  const bsqAll = stScores.filter((s) => s.ksq_submissions?.ksq_periods?.eval_type === 'BSQ').map((s) => Number(s.score));
+  const ksqOverallAvg = ksqAll.length ? Number((ksqAll.reduce((a, b) => a + b, 0) / ksqAll.length).toFixed(1)) : null;
+  const bsqOverallAvg = bsqAll.length ? Number((bsqAll.reduce((a, b) => a + b, 0) / bsqAll.length).toFixed(1)) : null;
+
+  const strongSubjects = subjectRows.filter((rRow) => rRow.avg !== null && rRow.avg >= greenAvg);
+  const middleSubjects = subjectRows.filter((rRow) => rRow.avg !== null && rRow.avg >= redAvg && rRow.avg < greenAvg);
+  const needsSupportSubjects = subjectRows.filter((rRow) => rRow.avg !== null && rRow.avg < redAvg);
+
+  let riskLevel = 'none';
+  if (overallAvg !== null) {
+    if (overallAvg < redAvg || needsSupportSubjects.length >= 2) riskLevel = 'high';
+    else if (overallAvg < yellowAvg || needsSupportSubjects.length === 1 || absentTotal >= 3) riskLevel = 'medium';
+    else riskLevel = 'low';
+  }
+
+  const topRecommendations = [];
+  if (needsSupportSubjects.length) {
+    topRecommendations.push(`Dəstək prioriteti: ${needsSupportSubjects.map((s) => `${s.subject} (${s.avg} bal)`).join(', ')} fənləri üzrə fərdi məşğələ planı.`);
+  }
+  if (absentTotal >= 2) {
+    topRecommendations.push(`Ümumi ${absentTotal} qaib qeydə alınıb — sinif rəhbəri və valideynlə davamiyyət əlaqəsi qurulmalıdır.`);
+  }
+  if (ksqOverallAvg !== null && bsqOverallAvg !== null && ksqOverallAvg - bsqOverallAvg >= 12) {
+    topRecommendations.push(`KSQ (${ksqOverallAvg}) və BSQ (${bsqOverallAvg}) arasında fərq var — yekun qiymətləndirməyə hazırlıq gücləndirilməlidir.`);
+  }
+  if (strongSubjects.length) {
+    topRecommendations.push(`Güclü sahələr (${strongSubjects.map((s) => s.subject).join(', ')}) üzrə layihə və olimpiada yönləndirməsi tövsiyə olunur.`);
+  }
 
   return {
+    overallAvg,
+    overallGrade,
+    ksqOverallAvg,
+    bsqOverallAvg,
+    totalAssessments: stScores.length,
+    absentTotal,
+    riskLevel,
     subjectRows,
     strongSubjects,
+    middleSubjects,
     needsSupportSubjects,
+    topRecommendations,
     needsSupportNotice: needsSupportSubjects.length >= 2,
   };
 }
