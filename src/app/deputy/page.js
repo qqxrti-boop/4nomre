@@ -1,6 +1,6 @@
 'use client';
 export const dynamic = 'force-dynamic';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import * as XLSX from 'xlsx';
 import { supabase } from '../../lib/supabase';
@@ -55,6 +55,19 @@ export default function DeputyPage() {
   const [isViewAs, setIsViewAs] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
+  const tabRestoredRef = useRef(false);
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const savedTab = sessionStorage.getItem('quba04_tab_deputy');
+      if (savedTab) setActiveTab(savedTab);
+      tabRestoredRef.current = true;
+    }
+  }, []);
+  useEffect(() => {
+    if (tabRestoredRef.current && typeof window !== 'undefined') {
+      sessionStorage.setItem('quba04_tab_deputy', activeTab);
+    }
+  }, [activeTab]);
 
   const [school, setSchool] = useState(null);
   const [rules, setRules] = useState(DEFAULT_RULES);

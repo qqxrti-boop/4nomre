@@ -1,6 +1,6 @@
 'use client';
 export const dynamic = 'force-dynamic';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import * as XLSX from 'xlsx';
 import { supabase, formatDuration } from '../../lib/supabase';
@@ -16,6 +16,19 @@ export default function DedicatedAdminPanel() {
   const router = useRouter();
   const [profile, setProfile] = useState(null);
   const [tab, setTab] = useState('stats'); // stats | quality | locks | messages | classes | ksq | audit | users | services | settings
+  const tabRestoredRef = useRef(false);
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const savedTab = sessionStorage.getItem('quba04_tab_admin');
+      if (savedTab) setTab(savedTab);
+      tabRestoredRef.current = true;
+    }
+  }, []);
+  useEffect(() => {
+    if (tabRestoredRef.current && typeof window !== 'undefined') {
+      sessionStorage.setItem('quba04_tab_admin', tab);
+    }
+  }, [tab]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 

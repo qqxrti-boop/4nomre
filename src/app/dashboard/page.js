@@ -60,6 +60,19 @@ export default function TeacherDashboard() {
   const [isViewAs, setIsViewAs] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
+  const tabRestoredRef = useRef(false);
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const savedTab = sessionStorage.getItem('quba04_tab_teacher');
+      if (savedTab) setActiveTab(savedTab);
+      tabRestoredRef.current = true;
+    }
+  }, []);
+  useEffect(() => {
+    if (tabRestoredRef.current && typeof window !== 'undefined') {
+      sessionStorage.setItem('quba04_tab_teacher', activeTab);
+    }
+  }, [activeTab]);
   const [nowMs, setNowMs] = useState(Date.now());
 
   const [school, setSchool] = useState(null);
@@ -128,6 +141,14 @@ export default function TeacherDashboard() {
     setToast({ msg, type });
     setTimeout(() => setToast(null), 3500);
   };
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      if (entryClass) sessionStorage.setItem('quba04_teacher_entry_class', entryClass);
+      if (entrySubject) sessionStorage.setItem('quba04_teacher_entry_subject', entrySubject);
+      if (entryPeriodId) sessionStorage.setItem('quba04_teacher_entry_period', entryPeriodId);
+    }
+  }, [entryClass, entrySubject, entryPeriodId]);
 
   useEffect(() => {
     init();
@@ -261,8 +282,14 @@ export default function TeacherDashboard() {
     const tcList = myTcOnly;
     const firstSubj = tcList[0]?.subject || '';
     const firstCls = tcList[0]?.class_name || '';
-    setEntrySubject((prev) => (tcList.some((c) => c.subject === prev) ? prev : firstSubj));
-    setEntryClass((prev) => (tcList.some((c) => c.class_name === prev) ? prev : firstCls));
+    const savedSubj = typeof window !== 'undefined' ? sessionStorage.getItem('quba04_teacher_entry_subject') : '';
+    const savedCls = typeof window !== 'undefined' ? sessionStorage.getItem('quba04_teacher_entry_class') : '';
+    const savedPer = typeof window !== 'undefined' ? sessionStorage.getItem('quba04_teacher_entry_period') : '';
+    setEntrySubject((prev) => (tcList.some((c) => c.subject === prev) ? prev : (tcList.some((c) => c.subject === savedSubj) ? savedSubj : firstSubj)));
+    setEntryClass((prev) => (tcList.some((c) => c.class_name === prev) ? prev : (tcList.some((c) => c.class_name === savedCls) ? savedCls : firstCls)));
+    if (savedPer && finalPeriods.some((p) => p.id === savedPer)) {
+      setEntryPeriodId((prev) => prev || savedPer);
+    }
     setSemSubject((prev) => (tcList.some((c) => c.subject === prev) ? prev : firstSubj));
     setSemClass((prev) => (tcList.some((c) => c.class_name === prev) ? prev : firstCls));
     if (!newClassSubject) setNewClassSubject(firstSubj || profObj.subject || subjData?.[0]?.name || '');
