@@ -24,10 +24,9 @@ const STANDARD_CLASSES = [
 
 const MENU_ITEMS = [
   { id: 'overview', label: 'Ana səhifə', icon: LayoutDashboard },
-  { id: 'classes', label: 'Mənim siniflərim', icon: Layers },
-  { id: 'ksq_entry', label: 'KSQ daxil et', icon: ClipboardEdit },
+  { id: 'classes', label: 'Sinif və fənn seç', icon: Layers },
+  { id: 'ksq_entry', label: 'KSQ / BSQ daxil et', icon: ClipboardEdit },
   { id: 'my_ksq', label: 'Mənim KSQ nəticələrim', icon: CheckCircle2 },
-  { id: 'bsq_entry', label: 'BSQ daxil et', icon: FileCheck2 },
   { id: 'semester', label: 'Yarımillik nəticələr', icon: Calculator },
   { id: 'annual', label: 'İllik nəticələr', icon: CalendarRange },
   { id: 'analysis', label: 'Nəticələrin təhlili', icon: BarChart3 },
@@ -217,7 +216,19 @@ export default function TeacherDashboard() {
     setSubjects(subjData || []);
     setSchoolClasses(scClsData || []);
     setStudents(studData || []);
-    setKsqPeriods(periodData || []);
+    let finalPeriods = periodData || [];
+    if (sid && !finalPeriods.some((p) => /ksq\s*[- ]?1/i.test(p.title))) {
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const { data: insertedDefaults } = await supabase
+        .from('ksq_periods')
+        .insert([
+          { school_id: sid, title: 'KSQ 1', ksq_date: todayStr, eval_type: 'KSQ', semester: 1 },
+          { school_id: sid, title: 'KSQ 2', ksq_date: todayStr, eval_type: 'KSQ', semester: 1 },
+        ])
+        .select();
+      if (insertedDefaults?.length) finalPeriods = [...finalPeriods, ...insertedDefaults];
+    }
+    setKsqPeriods(finalPeriods);
     const allTc = tcData || [];
     setAllTeacherClasses(allTc);
     const myTcOnly = allTc.filter((c) => c.teacher_id === profObj.id);
@@ -247,16 +258,24 @@ export default function TeacherDashboard() {
     setRefreshing(false);
   }
 
-  // Filter periods by active entry tab (KSQ vs BSQ)
-  const entryModeType = activeTab === 'bsq_entry' ? 'BSQ' : 'KSQ';
-  const filteredPeriods = ksqPeriods.filter((p) => (p.eval_type || 'KSQ') === entryModeType);
+  const selectedPeriodObj = ksqPeriods.find((p) => p.id === entryPeriodId) || ksqPeriods[0] || null;
+  const entryModeType = selectedPeriodObj?.eval_type || 'KSQ';
+  const filteredPeriods = ksqPeriods;
 
   useEffect(() => {
-    if ((activeTab === 'ksq_entry' || activeTab === 'bsq_entry') && filteredPeriods.length > 0) {
+    if (activeTab === 'ksq_entry' && filteredPeriods.length > 0) {
       const stillValid = filteredPeriods.some((p) => p.id === entryPeriodId);
       if (!stillValid) setEntryPeriodId(filteredPeriods[0].id);
     }
   }, [activeTab, ksqPeriods.length]);
+
+  async function updatePeriodDate(periodId, newDate) {
+    if (!periodId || !newDate) return;
+    const { error } = await supabase.from('ksq_periods').update({ ksq_date: newDate }).eq('id', periodId);
+    if (error) { showToast(error.message, 'error'); return; }
+    setKsqPeriods((prev) => prev.map((p) => (p.id === periodId ? { ...p, ksq_date: newDate } : p)));
+    showToast('Tarix yeniləndi');
+  }
 
   useEffect(() => {
     if (profile && entrySubject && entryClass && entryPeriodId) {
@@ -851,11 +870,11 @@ export default function TeacherDashboard() {
                 <div>
                   <div className="text-xs uppercase tracking-wider text-blue-200 font-semibold">Müəllim Kabineti</div>
                   <h1 className="text-2xl font-bold mt-1">Xoş gəlmisiniz, {profile?.full_name}!</h1>
-                  <p className="text-xs text-blue-100 mt-1">{mySubjects.length ? `Fənn(lər): ${mySubjects.join(', ')}` : 'Fənn və siniflərinizi "Mənim siniflərim" bölməsindən əlavə edin.'}</p>
+                  <p className="text-xs text-blue-100 mt-1">{mySubjects.length ? `Fənn(lər): ${mySubjects.join(', ')}` : 'Fənn və siniflərinizi "Sinif və fənn seç" bölməsindən əlavə edin.'}</p>
                 </div>
-                <div className="flex gap-2">
-                  <button onClick={() => setActiveTab('ksq_entry')} className="px-4 py-2.5 rounded-xl bg-[#159B75] text-white text-xs font-semibold hover:opacity-90">KSQ Daxil Et</button>
-                  <button onClick={() => setActiveTab('bsq_entry')} className="px-4 py-2.5 rounded-xl bg-white/15 text-white text-xs font-semibold hover:bg-white/25">BSQ Daxil Et</button>
+                <div className="flex flex-wrap gap-2">
+                  <button onClick={() => setActiveTab('classes')} className="px-4 py-2.5 rounded-xl bg-[#159B75] text-white text-xs font-semibold hover:opacity-90">Sinif və fənn seç</button>
+                  <button onClick={() => setActiveTab('ksq_entry')} className="px-4 py-2.5 rounded-xl bg-white/15 text-white text-xs font-semibold hover:bg-white/25">KSQ / BSQ daxil et</button>
                 </div>
               </div>
 
@@ -985,77 +1004,22 @@ export default function TeacherDashboard() {
                   );
                 })}
               </div>
-            </div>
-          )}
 
-          {/* 3 & 5. KSQ & BSQ ENTRY */}
-          {(activeTab === 'ksq_entry' || activeTab === 'bsq_entry') && (
-            <div className="space-y-4">
+              {/* KSQ 1, KSQ 2 Avtomatik Tarixlər */}
               <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="text-base font-bold text-[#172B4D]">{entryModeType} Ballarının Daxil Edilməsi (Avtomatik Yadda Saxlama)</h2>
-
-                  {/* Top-right Sync Status Indicator */}
-                  <div className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold ${
-                    syncStatus === 'saved' ? 'bg-emerald-50 text-[#159B75]'
-                      : syncStatus === 'saving' ? 'bg-blue-50 text-[#3478DB]'
-                      : syncStatus === 'offline' ? 'bg-slate-100 text-slate-600'
-                      : syncStatus === 'pending' ? 'bg-amber-50 text-amber-700'
-                      : 'bg-red-50 text-red-600'
-                  }`}>
-                    {syncStatus === 'saved' && <><Cloud className="w-3.5 h-3.5" /> Yadda saxlandı</>}
-                    {syncStatus === 'saving' && <><RefreshCw className="w-3.5 h-3.5 animate-spin" /> Yadda saxlanılır...</>}
-                    {syncStatus === 'offline' && <><WifiOff className="w-3.5 h-3.5" /> İnternet bağlantısı yoxdur</>}
-                    {syncStatus === 'pending' && <><Wifi className="w-3.5 h-3.5" /> Sinxronizasiya gözlənilir</>}
-                    {syncStatus === 'error' && <><AlertCircle className="w-3.5 h-3.5" /> Yadda saxlanılmadı</>}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#172B4D]">KSQ / BSQ Tarixləri (KSQ 1, KSQ 2 avtomatik yaradılıb)</h3>
+                    <p className="text-xs text-slate-500">Sinif və fənn seçdikdən sonra KSQ tarixlərini buradan yeniləyə və ya yeni KSQ tarixi əlavə edə bilərsiniz.</p>
                   </div>
+                  <button type="button" onClick={() => setShowKsqForm(!showKsqForm)} className="px-3.5 py-2 rounded-xl bg-[#EAF2FF] text-[#3478DB] text-xs font-semibold">
+                    + Yeni KSQ Tarixi
+                  </button>
                 </div>
-
-                {myClasses.length === 0 ? (
-                  <div className="bg-amber-50 border border-amber-200 p-4 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
-                    <span>Qiymət daxil etmək üçün əvvəlcə <strong>Mənim siniflərim</strong> bölməsindən öz fənn və siniflərinizi seçin.</span>
-                    <button onClick={() => setActiveTab('classes')} className="px-3 py-1.5 rounded-lg bg-[#3478DB] text-white font-semibold">Sinif və Fənn Seç</button>
-                  </div>
-                ) : (
-                <div className="grid md:grid-cols-4 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold mb-1">Fənn</label>
-                    <select
-                      value={entrySubject}
-                      onChange={(e) => {
-                        const nextSubj = e.target.value;
-                        setEntrySubject(nextSubj);
-                        const validCls = myClasses.filter((c) => c.subject === nextSubj).map((c) => c.class_name);
-                        if (!validCls.includes(entryClass)) setEntryClass(validCls[0] || '');
-                      }}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
-                    >
-                      {mySubjects.map((s) => <option key={s} value={s}>{s}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold mb-1">Sinif</label>
-                    <select value={entryClass} onChange={(e) => setEntryClass(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
-                      {allowedEntryClasses.map((c) => <option key={c} value={c}>{c}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold mb-1">{entryModeType} Tarixi</label>
-                    <select value={entryPeriodId} onChange={(e) => setEntryPeriodId(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
-                      {filteredPeriods.map((p) => <option key={p.id} value={p.id}>{p.title} ({p.ksq_date})</option>)}
-                    </select>
-                  </div>
-                  <div className="flex items-end">
-                    <button onClick={() => setShowKsqForm(!showKsqForm)} className="w-full px-3 py-2 rounded-xl bg-[#EAF2FF] text-[#3478DB] text-xs font-semibold">
-                      + Yeni {entryModeType} Tarixi
-                    </button>
-                  </div>
-                </div>
-                )}
 
                 {showKsqForm && (
                   <form onSubmit={addTeacherKsqDate} className="p-3 bg-[#F4F7FB] rounded-xl flex flex-wrap gap-2 items-end">
-                    <input type="text" placeholder={`Məs: ${entryModeType}-1`} value={tKsqTitle} onChange={(e) => setTKsqTitle(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-200 text-xs" />
+                    <input type="text" placeholder="Məs: KSQ 3" value={tKsqTitle} onChange={(e) => setTKsqTitle(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-200 text-xs" />
                     <input type="date" value={tKsqDate} onChange={(e) => setTKsqDate(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-200 text-xs" />
                     <select value={tKsqSem} onChange={(e) => setTKsqSem(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-200 text-xs">
                       <option value="1">I Yarımil</option>
@@ -1065,74 +1029,259 @@ export default function TeacherDashboard() {
                   </form>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 text-xs">
-                  <div className="flex items-center gap-3">
-                    <span>Sinif üzrə orta bal: <strong className="text-[#3478DB]">{entryAvg}</strong></span>
-                    {currentSubmission?.confirmed_at && (
-                      locked ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-red-50 text-red-700 font-semibold"><Lock className="w-3 h-3" /> Kilidlənib</span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 font-semibold"><Unlock className="w-3 h-3" /> Redaktə müddəti: {formatDuration(remainingMs)}</span>
-                      )
-                    )}
-                  </div>
-                  {!locked && (
-                    <button onClick={() => setShowConfirmModal(true)} className="px-4 py-2 rounded-xl bg-[#159B75] text-white font-semibold hover:opacity-90">
-                      Yekun təsdiq et
-                    </button>
-                  )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {ksqPeriods.map((p) => (
+                    <div key={p.id} className="p-3.5 rounded-xl bg-[#F4F7FB] border border-slate-200 flex items-center justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-xs text-[#172B4D]">{p.title}</div>
+                        <div className="text-[11px] text-slate-500">{p.eval_type || 'KSQ'} • {p.semester || 1}-ci yarımil</div>
+                      </div>
+                      <input
+                        type="date"
+                        value={p.ksq_date || ''}
+                        onChange={(e) => updatePeriodDate(p.id, e.target.value)}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
+                      />
+                    </div>
+                  ))}
                 </div>
               </div>
+            </div>
+          )}
 
-              <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-[#F4F7FB] text-slate-600 font-semibold border-b border-slate-200">
-                    <tr>
-                      <th className="p-3 w-12">№</th>
-                      <th className="p-3">Şagirdin Adı, Soyadı</th>
-                      <th className="p-3 w-32">Bal (0–100)</th>
-                      <th className="p-3 w-24">Qiymət</th>
-                      <th className="p-3 w-28">Qayıb (İ.E)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {entryStudents.map((st, idx) => {
-                      const item = scoresMap[st.id] || { score: '', is_absent: false };
-                      const g = !item.is_absent && item.score !== '' ? calculateGradeWithRules(item.score, rules) : null;
-                      return (
-                        <tr key={st.id} className="hover:bg-slate-50">
-                          <td className="p-3 text-slate-400">{idx + 1}</td>
-                          <td className="p-3 font-medium">{st.full_name}</td>
-                          <td className="p-3">
-                            <input
-                              type="number"
-                              min={0}
-                              max={100}
-                              disabled={locked || item.is_absent}
-                              value={item.score}
-                              onChange={(e) => updateStudentScore(st.id, 'score', e.target.value)}
-                              className="w-24 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs disabled:bg-slate-100"
-                            />
-                          </td>
-                          <td className="p-3 font-bold text-[#3478DB]">{g ?? '—'}</td>
-                          <td className="p-3">
-                            <input
-                              type="checkbox"
-                              disabled={locked}
-                              checked={Boolean(item.is_absent)}
-                              onChange={(e) => updateStudentScore(st.id, 'is_absent', e.target.checked)}
-                              className="w-4 h-4 accent-[#3478DB]"
-                            />
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {entryStudents.length === 0 && (
-                      <tr><td colSpan={5} className="p-6 text-center text-slate-400">Bu sinifdə şagird tapılmadı.</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+          {/* 3. KSQ / BSQ ENTRY (SOLDA SİNİFLƏR+FƏNNLƏR, SAĞDA DAXİL ETMƏ + YARIMÇIQ QIRMIZI) */}
+          {(activeTab === 'ksq_entry' || activeTab === 'bsq_entry') && (
+            <div className="space-y-4">
+              {myClasses.length === 0 ? (
+                <div className="bg-amber-50 border border-amber-200 p-5 rounded-2xl flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
+                  <span>Qiymət daxil etmək üçün əvvəlcə <strong>Sinif və fənn seç</strong> bölməsindən öz fənn və siniflərinizi seçin.</span>
+                  <button onClick={() => setActiveTab('classes')} className="px-4 py-2 rounded-xl bg-[#3478DB] text-white font-semibold">Sinif və fənn seç</button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                  {/* SOL PANEL: Siniflər və altında Fənlər */}
+                  <div className="lg:col-span-4 bg-white p-4 rounded-2xl border border-slate-200 space-y-3">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                      <h2 className="text-sm font-bold text-[#172B4D]">Siniflər və Fənlər</h2>
+                      <span className="text-[11px] font-semibold text-slate-500">{myClassNames.length} sinif</span>
+                    </div>
+                    <div className="space-y-3 max-h-[650px] overflow-y-auto pr-1">
+                      {myClassNames.map((clsName) => {
+                        const clsSubjects = myClasses.filter((tc) => tc.class_name === clsName).map((tc) => tc.subject);
+                        const clsStudCount = students.filter((s) => s.class_name === clsName).length;
+                        return (
+                          <div key={clsName} className="rounded-xl border border-slate-200 bg-[#F4F7FB]/60 overflow-hidden">
+                            <div className="px-3.5 py-2 bg-[#172B4D] text-white flex items-center justify-between text-xs font-bold">
+                              <span>{clsName} sinfi</span>
+                              <span className="text-[10px] font-normal text-blue-200">{clsStudCount} şagird</span>
+                            </div>
+                            <div className="p-2 space-y-1">
+                              {clsSubjects.map((subj) => {
+                                const isActivePair = entryClass === clsName && entrySubject === subj;
+                                const pairHasIncomplete = ksqPeriods.some((p) => {
+                                  const sub = submissions.find((s) => s.subject === subj && s.class_name === clsName && s.ksq_period_id === p.id);
+                                  if (!sub) return false;
+                                  const filled = myScores.filter((sc) => sc.submission_id === sub.id && (sc.is_absent || (sc.score !== null && sc.score !== ''))).length;
+                                  return filled > 0 && (filled < clsStudCount || !sub.confirmed_at);
+                                });
+                                return (
+                                  <button
+                                    key={`${clsName}_${subj}`}
+                                    type="button"
+                                    onClick={() => { setEntryClass(clsName); setEntrySubject(subj); }}
+                                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-semibold transition text-left ${
+                                      isActivePair
+                                        ? 'bg-[#3478DB] text-white shadow-sm'
+                                        : 'bg-white text-[#172B4D] hover:bg-[#EAF2FF] border border-slate-200/70'
+                                    }`}
+                                  >
+                                    <span className="truncate">{subj}</span>
+                                    {pairHasIncomplete && (
+                                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${isActivePair ? 'bg-rose-500 text-white' : 'bg-rose-100 text-rose-700'}`}>
+                                        Yarımçıq
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* SAĞ PANEL: Üst menyuda sinif/tarix/KSQ seçimi + Yarımçıq qırmızı + Qiymət cədvəli */}
+                  <div className="lg:col-span-8 space-y-4">
+                    <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 space-y-4">
+                      {/* Sağ menyu üstü */}
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <div className="text-[11px] font-semibold uppercase tracking-wider text-[#3478DB]">Seçilmiş Sinif və Fənn</div>
+                          <h2 className="text-base sm:text-lg font-bold text-[#172B4D]">{entryClass} — {entrySubject}</h2>
+                        </div>
+                        <div className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold ${
+                          syncStatus === 'saved' ? 'bg-emerald-50 text-[#159B75]'
+                            : syncStatus === 'saving' ? 'bg-blue-50 text-[#3478DB]'
+                            : syncStatus === 'offline' ? 'bg-slate-100 text-slate-600'
+                            : syncStatus === 'pending' ? 'bg-amber-50 text-amber-700'
+                            : 'bg-red-50 text-red-600'
+                        }`}>
+                          {syncStatus === 'saved' && <><Cloud className="w-3.5 h-3.5" /> Yadda saxlandı</>}
+                          {syncStatus === 'saving' && <><RefreshCw className="w-3.5 h-3.5 animate-spin" /> Yadda saxlanılır...</>}
+                          {syncStatus === 'offline' && <><WifiOff className="w-3.5 h-3.5" /> İnternet bağlantısı yoxdur</>}
+                          {syncStatus === 'pending' && <><Wifi className="w-3.5 h-3.5" /> Sinxronizasiya gözlənilir</>}
+                          {syncStatus === 'error' && <><AlertCircle className="w-3.5 h-3.5" /> Yadda saxlanılmadı</>}
+                        </div>
+                      </div>
+
+                      {/* Sağ menyu üstü: Sinif, KSQ/BSQ, Tarix seçimi */}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-[#F4F7FB] p-3 rounded-xl border border-slate-200">
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-600 mb-1">Sinif</label>
+                          <select
+                            value={entryClass}
+                            onChange={(e) => {
+                              const nextCls = e.target.value;
+                              setEntryClass(nextCls);
+                              const validSubjs = myClasses.filter((c) => c.class_name === nextCls).map((c) => c.subject);
+                              if (!validSubjs.includes(entrySubject)) setEntrySubject(validSubjs[0] || '');
+                            }}
+                            className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold"
+                          >
+                            {myClassNames.map((c) => <option key={c} value={c}>{c}</option>)}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-600 mb-1">KSQ / BSQ</label>
+                          <select value={entryPeriodId} onChange={(e) => setEntryPeriodId(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold">
+                            {ksqPeriods.map((p) => <option key={p.id} value={p.id}>{p.title} ({p.eval_type || 'KSQ'})</option>)}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-600 mb-1">Tarix</label>
+                          <input
+                            type="date"
+                            value={selectedPeriodObj?.ksq_date || ''}
+                            onChange={(e) => updatePeriodDate(selectedPeriodObj?.id, e.target.value)}
+                            className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold"
+                          />
+                        </div>
+                      </div>
+
+                      {/* KSQ / BSQ Pill düymələri (Yarımçıq qalanlar QIRMIZI) */}
+                      <div className="flex flex-wrap gap-2">
+                        {ksqPeriods.map((p) => {
+                          const sub = submissions.find((s) => s.subject === entrySubject && s.class_name === entryClass && s.ksq_period_id === p.id);
+                          const totalSt = entryStudents.length;
+                          const filledSt = sub
+                            ? (sub.id === currentSubmission?.id
+                                ? gradedEntryList.length + absentEntryList.length
+                                : myScores.filter((sc) => sc.submission_id === sub.id && (sc.is_absent || (sc.score !== null && sc.score !== ''))).length)
+                            : 0;
+                          const isIncomplete = filledSt > 0 && (filledSt < totalSt || !sub?.confirmed_at);
+                          const isComplete = Boolean(sub?.confirmed_at) && filledSt >= totalSt && totalSt > 0;
+                          const isActive = p.id === entryPeriodId;
+
+                          let styleCls = 'bg-[#F4F7FB] border-slate-200 text-slate-700 hover:bg-[#EAF2FF]';
+                          if (isIncomplete) {
+                            styleCls = 'bg-rose-50 border-rose-500 text-rose-700';
+                          } else if (isComplete) {
+                            styleCls = 'bg-emerald-50 border-emerald-400 text-[#159B75]';
+                          }
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => setEntryPeriodId(p.id)}
+                              className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition flex items-center gap-1.5 ${styleCls} ${isActive ? 'ring-2 ring-[#3478DB] ring-offset-1' : ''}`}
+                            >
+                              <span>{p.title}</span>
+                              {isIncomplete && (
+                                <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px]">
+                                  Yarımçıq ({filledSt}/{totalSt})
+                                </span>
+                              )}
+                              {isComplete && (
+                                <span className="px-1.5 py-0.5 rounded bg-[#159B75] text-white text-[10px]">Tam</span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 text-xs">
+                        <div className="flex flex-wrap items-center gap-3">
+                          <span>Sinif üzrə orta bal: <strong className="text-[#3478DB]">{entryAvg}</strong></span>
+                          <span className="text-slate-500">Yazılıb: <strong>{gradedEntryList.length + absentEntryList.length}/{entryStudents.length}</strong></span>
+                          {currentSubmission?.confirmed_at && (
+                            locked ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-red-50 text-red-700 font-semibold"><Lock className="w-3 h-3" /> Kilidlənib</span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 font-semibold"><Unlock className="w-3 h-3" /> Redaktə müddəti: {formatDuration(remainingMs)}</span>
+                            )
+                          )}
+                        </div>
+                        {!locked && (
+                          <button onClick={() => setShowConfirmModal(true)} className="px-4 py-2 rounded-xl bg-[#159B75] text-white font-semibold hover:opacity-90">
+                            Yekun təsdiq et
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
+                      <table className="w-full text-xs text-left">
+                        <thead className="bg-[#F4F7FB] text-slate-600 font-semibold border-b border-slate-200">
+                          <tr>
+                            <th className="p-3 w-12">№</th>
+                            <th className="p-3">Şagirdin Adı, Soyadı</th>
+                            <th className="p-3 w-32">Bal (0–100)</th>
+                            <th className="p-3 w-24">Qiymət</th>
+                            <th className="p-3 w-28">Qayıb (İ.E)</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {entryStudents.map((st, idx) => {
+                            const item = scoresMap[st.id] || { score: '', is_absent: false };
+                            const g = !item.is_absent && item.score !== '' ? calculateGradeWithRules(item.score, rules) : null;
+                            return (
+                              <tr key={st.id} className="hover:bg-slate-50">
+                                <td className="p-3 text-slate-400">{idx + 1}</td>
+                                <td className="p-3 font-medium">{st.full_name}</td>
+                                <td className="p-3">
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={100}
+                                    disabled={locked || item.is_absent}
+                                    value={item.score}
+                                    onChange={(e) => updateStudentScore(st.id, 'score', e.target.value)}
+                                    className="w-24 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs disabled:bg-slate-100"
+                                  />
+                                </td>
+                                <td className="p-3 font-bold text-[#3478DB]">{g ?? '—'}</td>
+                                <td className="p-3">
+                                  <input
+                                    type="checkbox"
+                                    disabled={locked}
+                                    checked={Boolean(item.is_absent)}
+                                    onChange={(e) => updateStudentScore(st.id, 'is_absent', e.target.checked)}
+                                    className="w-4 h-4 accent-[#3478DB]"
+                                  />
+                                </td>
+                              </tr>
+                            );
+                          })}
+                          {entryStudents.length === 0 && (
+                            <tr><td colSpan={5} className="p-6 text-center text-slate-400">Bu sinifdə şagird tapılmadı.</td></tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -1174,7 +1323,7 @@ export default function TeacherDashboard() {
                               setEntrySubject(sub.subject);
                               setEntryClass(sub.class_name);
                               setEntryPeriodId(sub.ksq_period_id);
-                              setActiveTab(sub.ksq_periods?.eval_type === 'BSQ' ? 'bsq_entry' : 'ksq_entry');
+                              setActiveTab('ksq_entry');
                             }}
                             className="text-[#3478DB] font-semibold hover:underline"
                           >
