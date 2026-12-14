@@ -35,6 +35,10 @@ const MENU_ITEMS = [
   { id: 'profile', label: 'Profilim', icon: User },
 ];
 
+function normClass(c = '') {
+  return String(c || '').trim().toLowerCase().replace(/\s+/g, '');
+}
+
 function isSplitAllowedSubject(subjectName = '') {
   return /(xarici dil|ingilis|rus dili|alman|frans|ərəb|fars|ispan|fiziki tərbiyə|bədən tərbiyəsi)/i.test(subjectName);
 }
@@ -201,8 +205,8 @@ export default function TeacherDashboard() {
     ] = await Promise.all([
       supabase.from('system_rules').select('*').eq('school_id', sid).maybeSingle(),
       supabase.from('subjects').select('*').order('name'),
-      supabase.from('school_classes').select('*').eq('school_id', sid).order('grade_level').order('section_index'),
-      supabase.from('students').select('*').eq('school_id', sid).order('class_name').order('full_name'),
+      supabase.from('school_classes').select('*').order('grade_level').order('section_index'),
+      supabase.from('students').select('*').order('class_name').order('full_name').range(0, 4999),
       supabase.from('ksq_periods').select('*').eq('school_id', sid).order('ksq_date'),
       supabase.from('teacher_classes').select('*'),
       supabase.from('ksq_submissions').select('*, ksq_periods(title, ksq_date, eval_type, semester)').eq('teacher_id', profObj.id).order('confirmed_at', { ascending: false }),
@@ -700,9 +704,10 @@ export default function TeacherDashboard() {
   const allowedEntryClasses = myClasses.filter((c) => c.subject === entrySubject).map((c) => c.class_name).sort((a, b) => a.localeCompare(b, 'az', { numeric: true }));
   const allowedSemClasses = myClasses.filter((c) => c.subject === semSubject).map((c) => c.class_name).sort((a, b) => a.localeCompare(b, 'az', { numeric: true }));
   const isAllowedEntryPair = myClasses.some((tc) => tc.subject === entrySubject && tc.class_name === entryClass);
-  const availableClasses = schoolClasses.length ? schoolClasses.map((c) => c.class_name) : STANDARD_CLASSES;
+  const rawCls = [...new Set([...schoolClasses.map((c) => c.class_name), ...students.map((s) => s.class_name)].filter(Boolean))];
+  const availableClasses = (rawCls.length ? rawCls : STANDARD_CLASSES).sort((a, b) => a.localeCompare(b, 'az', { numeric: true }));
 
-  const entryStudents = students.filter((s) => s.class_name === entryClass);
+  const entryStudents = students.filter((s) => normClass(s.class_name) === normClass(entryClass));
   const gradedEntryList = entryStudents.filter((s) => {
     const e = scoresMap[s.id];
     return e && !e.is_absent && e.score !== '' && e.score !== null && e.score !== undefined;
@@ -718,7 +723,7 @@ export default function TeacherDashboard() {
     : '—';
 
   // Semester & Annual computation
-  const semStudents = students.filter((s) => s.class_name === semClass);
+  const semStudents = students.filter((s) => normClass(s.class_name) === normClass(semClass));
   function getStudentSemesterData(studentId, semesterNum) {
     const stScores = myScores.filter((sc) =>
       sc.student_id === studentId &&
@@ -1060,7 +1065,7 @@ export default function TeacherDashboard() {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                   {myClasses.map((tc) => {
-                    const stCount = students.filter((s) => s.class_name === tc.class_name).length;
+                    const stCount = students.filter((s) => normClass(s.class_name) === normClass(tc.class_name)).length;
                     const gradeNum = tc.class_name.match(/^\d+/)?.[0] || tc.class_name;
                     const secChar = tc.class_name.replace(/^\d+/, '') || 'a';
                     const isFocused = focusedClassCard?.id === tc.id;
@@ -1226,7 +1231,7 @@ export default function TeacherDashboard() {
                     <div className="space-y-3 max-h-[680px] overflow-y-auto pr-1">
                       {myClassNames.map((clsName) => {
                         const clsSubjects = myClasses.filter((tc) => tc.class_name === clsName).map((tc) => tc.subject);
-                        const clsStudCount = students.filter((s) => s.class_name === clsName).length;
+                        const clsStudCount = students.filter((s) => normClass(s.class_name) === normClass(clsName)).length;
                         return (
                           <div key={clsName} className="rounded-xl border border-slate-200 bg-[#F4F7FB]/60 overflow-hidden">
                             <div className="px-3.5 py-2 bg-[#172B4D] text-white flex items-center justify-between text-xs font-bold">

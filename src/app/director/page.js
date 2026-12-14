@@ -118,7 +118,7 @@ export default function DirectorPanel() {
       ] = await Promise.all([
         supabase.from('schools').select('*').limit(1),
         supabase.from('system_rules').select('*').eq('id', 1).maybeSingle(),
-        supabase.from('students').select('*').order('class_name').order('full_name'),
+        supabase.from('students').select('*').order('class_name').order('full_name').range(0, 4999),
         supabase.from('school_classes').select('*').order('grade_level').order('section_index'),
         supabase.from('subjects').select('*').order('name'),
         supabase.from('profiles').select('*').order('full_name'),

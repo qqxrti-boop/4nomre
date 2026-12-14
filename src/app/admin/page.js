@@ -141,7 +141,7 @@ export default function DedicatedAdminPanel() {
       ] = await Promise.all([
         supabase.from('schools').select('*').order('name'),
         supabase.from('ksq_submissions').select('*, profiles(full_name), ksq_periods(title, ksq_date, eval_type), schools(name)').order('confirmed_at', { ascending: false }),
-        supabase.from('students').select('*, schools(name)').order('class_name').order('full_name'),
+        supabase.from('students').select('*, schools(name)').order('class_name').order('full_name').range(0, 4999),
         supabase.from('ksq_periods').select('*, schools(name)').order('ksq_date'),
         supabase.from('subjects').select('*').order('name'),
         supabase.from('profiles').select('*, schools(name)').order('full_name'),

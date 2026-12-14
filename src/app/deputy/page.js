@@ -181,7 +181,7 @@ export default function DeputyPage() {
       { data: notifData },
     ] = await Promise.all([
       supabase.from('system_rules').select('*').eq('school_id', sid).maybeSingle(),
-      supabase.from('students').select('*').eq('school_id', sid).order('class_name').order('full_name'),
+      supabase.from('students').select('*').order('class_name').order('full_name').range(0, 4999),
       supabase.from('profiles').select('*').eq('school_id', sid).order('full_name'),
       supabase.from('ksq_periods').select('*').eq('school_id', sid).order('ksq_date', { ascending: false }),
       supabase.from('ksq_submissions').select('*, profiles(full_name), ksq_periods(title, ksq_date, eval_type, semester)').eq('school_id', sid).order('confirmed_at', { ascending: false }),
