@@ -605,15 +605,19 @@ export default function DedicatedAdminPanel() {
     await refreshAll();
   }
 
-  async function deleteSelectedClasses(idsToDelete) {
-    const cleanIds = (idsToDelete || []).filter(Boolean);
-    if (!cleanIds.length) return;
-    if (!confirm(`${cleanIds.length} sinfi silmək istədiyinizə əminsiniz?`)) return;
-    for (let i = 0; i < cleanIds.length; i += 200) {
-      await supabase.from('school_classes').delete().in('id', cleanIds.slice(i, i + 200));
+  async function deleteSelectedClasses(classNamesToDelete) {
+    const cleanNames = Array.from(new Set((classNamesToDelete || []).filter(Boolean)));
+    if (!cleanNames.length) return;
+    if (!confirm(`${cleanNames.length} sinfi (və həmin siniflərə bağlı şagird qeydlərini) silmək istədiyinizə əminsiniz?`)) return;
+    const dbIds = schoolClasses.filter((c) => cleanNames.includes(c.class_name)).map((c) => c.id).filter(Boolean);
+    for (let i = 0; i < dbIds.length; i += 200) {
+      await supabase.from('school_classes').delete().in('id', dbIds.slice(i, i + 200));
+    }
+    for (let i = 0; i < cleanNames.length; i += 100) {
+      await supabase.from('students').delete().in('class_name', cleanNames.slice(i, i + 100));
     }
     setSelectedClassIds([]);
-    setStatusMsg(`${cleanIds.length} sinif silindi.`);
+    setStatusMsg(`${cleanNames.length} sinif silindi.`);
     await refreshAll();
   }
 
@@ -1076,18 +1080,18 @@ export default function DedicatedAdminPanel() {
                     {clsEditId && <button type="button" onClick={() => { setClsEditId(null); setClsIndex('a'); }} className="px-2.5 py-2 rounded-xl border text-xs">Ləğv</button>}
                   </form>
                   {(() => {
-                    const dbClassIds = mergedClasses.map((c) => c.id).filter(Boolean);
-                    const allClsSelected = dbClassIds.length > 0 && dbClassIds.every((id) => selectedClassIds.includes(id));
+                    const allClassNames = mergedClasses.map((c) => c.class_name).filter(Boolean);
+                    const allClsSelected = allClassNames.length > 0 && allClassNames.every((name) => selectedClassIds.includes(name));
                     return (
                       <div className="flex flex-wrap items-center justify-between gap-2 bg-[#F4F7FB] px-3 py-2 rounded-xl border border-slate-200/70 text-xs">
                         <label className="inline-flex items-center gap-2 font-semibold text-[#172B4D] cursor-pointer">
                           <input
                             type="checkbox"
                             checked={allClsSelected}
-                            onChange={(e) => setSelectedClassIds(e.target.checked ? dbClassIds : [])}
-                            className="rounded border-slate-300"
+                            onChange={(e) => setSelectedClassIds(e.target.checked ? allClassNames : [])}
+                            className="rounded border-slate-300 cursor-pointer"
                           />
-                          Hamısını seç ({dbClassIds.length})
+                          Hamısını seç ({allClassNames.length})
                         </label>
                         <div className="flex items-center gap-2">
                           {selectedClassIds.length > 0 && (
@@ -1099,10 +1103,10 @@ export default function DedicatedAdminPanel() {
                               Seçilənləri sil ({selectedClassIds.length})
                             </button>
                           )}
-                          {dbClassIds.length > 0 && (
+                          {allClassNames.length > 0 && (
                             <button
                               type="button"
-                              onClick={() => deleteSelectedClasses(dbClassIds)}
+                              onClick={() => deleteSelectedClasses(allClassNames)}
                               className="px-2.5 py-1 rounded-lg border border-rose-200 text-rose-600 font-bold hover:bg-rose-50"
                             >
                               Hamısını sil
@@ -1118,13 +1122,11 @@ export default function DedicatedAdminPanel() {
                         <div className="flex items-center gap-2">
                           <input
                             type="checkbox"
-                            disabled={!c.id}
-                            checked={c.id ? selectedClassIds.includes(c.id) : false}
+                            checked={selectedClassIds.includes(c.class_name)}
                             onChange={(e) => {
-                              if (!c.id) return;
-                              setSelectedClassIds((prev) => e.target.checked ? [...prev, c.id] : prev.filter((x) => x !== c.id));
+                              setSelectedClassIds((prev) => e.target.checked ? [...prev, c.class_name] : prev.filter((x) => x !== c.class_name));
                             }}
-                            className="rounded border-slate-300"
+                            className="rounded border-slate-300 cursor-pointer"
                           />
                           <span className="px-2 py-0.5 rounded bg-[#EAF2FF] text-[#3478DB] font-bold text-xs">{c.grade_level}</span>
                           <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 font-semibold text-xs">{c.section_index}</span>
@@ -1132,7 +1134,7 @@ export default function DedicatedAdminPanel() {
                         </div>
                         <div className="flex gap-2">
                           <button onClick={() => { setClsEditId(c.id || null); setClsGrade(String(c.grade_level)); setClsIndex(c.section_index); }} className="px-2 py-1 rounded-lg border text-xs text-[#3478DB] flex items-center gap-1"><Pencil className="w-3 h-3" /> Redaktə</button>
-                          {c.id && <button onClick={() => deleteSchoolClass(c.id)} className="px-2 py-1 rounded-lg border border-rose-200 text-xs text-rose-600 flex items-center gap-1"><Trash2 className="w-3 h-3" /> Sil</button>}
+                          <button onClick={() => c.id ? deleteSchoolClass(c.id) : deleteSelectedClasses([c.class_name])} className="px-2 py-1 rounded-lg border border-rose-200 text-xs text-rose-600 flex items-center gap-1"><Trash2 className="w-3 h-3" /> Sil</button>
                         </div>
                       </div>
                     ))}
