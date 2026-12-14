@@ -574,6 +574,30 @@ export default function TeacherDashboard() {
     try {
       await executeScoreUpsert(profile.id, profile.school_id, entrySubject, entryClass, entryPeriodId, mapSnapshot, prevScoresMap, shouldConfirm);
       setSyncStatus('saved');
+      const perObj = ksqPeriods.find((p) => p.id === entryPeriodId);
+      setMyScores((prev) => {
+        const others = prev.filter((sc) => !(
+          sc.ksq_submissions?.subject === entrySubject &&
+          normClass(sc.ksq_submissions?.class_name) === normClass(entryClass) &&
+          sc.ksq_submissions?.ksq_period_id === entryPeriodId
+        ));
+        const liveRows = Object.entries(mapSnapshot)
+          .filter(([, v]) => v && (v.is_absent || (v.score !== '' && v.score !== null && v.score !== undefined)))
+          .map(([sid, v]) => ({
+            student_id: sid,
+            score: v.is_absent ? null : Number(v.score),
+            grade: v.is_absent ? null : calculateGradeWithRules(v.score, rules),
+            is_absent: Boolean(v.is_absent),
+            ksq_submissions: {
+              teacher_id: profile.id,
+              subject: entrySubject,
+              class_name: entryClass,
+              ksq_period_id: entryPeriodId,
+              ksq_periods: perObj || { eval_type: 'KSQ', semester: 1 },
+            },
+          }));
+        return [...others, ...liveRows];
+      });
       if (shouldConfirm) {
         showToast('Qiymətləndirmə yekun təsdiqləndi (24 saat redaktə pəncərəsi aktivdir)');
         setShowConfirmModal(false);
@@ -763,20 +787,43 @@ export default function TeacherDashboard() {
     ? (myGradedScores.reduce((a, b) => a + Number(b.score), 0) / myGradedScores.length).toFixed(1)
     : '—';
 
-  // Semester & Annual computation
+  // Live Semester & Annual computation (merges DB myScores with active scoresMap keystrokes)
   const semStudents = students.filter((s) => normClass(s.class_name) === normClass(semClass));
-  function getStudentSemesterData(studentId, semesterNum) {
+  function getLiveStudentSemesterData(studentId, targetSubject, targetClass, semesterNum) {
+    const isEditingThisPair = targetSubject === entrySubject && normClass(targetClass) === normClass(entryClass);
+    const activePeriod = selectedPeriodObj;
+    const activePeriodId = activePeriod?.id;
+
     const stScores = myScores.filter((sc) =>
       sc.student_id === studentId &&
-      sc.ksq_submissions?.subject === semSubject &&
-      sc.ksq_submissions?.class_name === semClass &&
+      sc.ksq_submissions?.subject === targetSubject &&
+      normClass(sc.ksq_submissions?.class_name) === normClass(targetClass) &&
       Number(sc.ksq_submissions?.ksq_periods?.semester || 1) === Number(semesterNum) &&
+      !(isEditingThisPair && activePeriodId && sc.ksq_submissions?.ksq_period_id === activePeriodId) &&
       !sc.is_absent &&
-      sc.score !== null
+      sc.score !== null &&
+      sc.score !== ''
     );
+
     const ksqVals = stScores.filter((sc) => (sc.ksq_submissions?.ksq_periods?.eval_type || 'KSQ') === 'KSQ').map((sc) => Number(sc.score));
-    const bsqItem = stScores.find((sc) => sc.ksq_submissions?.ksq_periods?.eval_type === 'BSQ');
-    return computeSemesterResult(ksqVals, bsqItem ? Number(bsqItem.score) : null, rules);
+    let bsqItem = stScores.find((sc) => sc.ksq_submissions?.ksq_periods?.eval_type === 'BSQ');
+    let bsqVal = bsqItem ? Number(bsqItem.score) : null;
+
+    if (isEditingThisPair && activePeriod && Number(activePeriod.semester || 1) === Number(semesterNum)) {
+      const liveItem = scoresMap[studentId];
+      if (liveItem && !liveItem.is_absent && liveItem.score !== '' && liveItem.score !== null && liveItem.score !== undefined) {
+        if ((activePeriod.eval_type || 'KSQ') === 'BSQ') {
+          bsqVal = Number(liveItem.score);
+        } else {
+          ksqVals.push(Number(liveItem.score));
+        }
+      }
+    }
+    return computeSemesterResult(ksqVals, bsqVal, rules);
+  }
+
+  function getStudentSemesterData(studentId, semesterNum) {
+    return getLiveStudentSemesterData(studentId, semSubject, semClass, semesterNum);
   }
 
   function exportSemesterExcel(isAnnual = false) {
@@ -1505,7 +1552,9 @@ export default function TeacherDashboard() {
                             <th className="p-3">Şagirdin Adı, Soyadı</th>
                             <th className="p-3 text-center w-20">Qaib (İ.E)</th>
                             <th className="p-3 w-32">Bal (0–100)</th>
-                            <th className="p-3 text-center w-24">Qiymət</th>
+                            <th className="p-3 text-center w-28">Qiymət</th>
+                            <th className="p-3 text-center w-32">{Number(selectedPeriodObj?.semester || 1)}-ci Yarımil</th>
+                            <th className="p-3 text-center w-32">İllik (Anlıq)</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
@@ -1546,11 +1595,41 @@ export default function TeacherDashboard() {
                                     ) : <span className="text-slate-400 font-bold">—</span>;
                                   })()}
                                 </td>
+                                {(() => {
+                                  const activeSemNum = Number(selectedPeriodObj?.semester || 1);
+                                  const liveCurSem = getLiveStudentSemesterData(st.id, entrySubject, entryClass, activeSemNum);
+                                  const s1 = activeSemNum === 1 ? liveCurSem : getLiveStudentSemesterData(st.id, entrySubject, entryClass, 1);
+                                  const s2 = activeSemNum === 2 ? liveCurSem : getLiveStudentSemesterData(st.id, entrySubject, entryClass, 2);
+                                  const annScore = s1.semScore !== null && s2.semScore !== null
+                                    ? Math.round((s1.semScore + s2.semScore) / 2)
+                                    : (s1.semScore ?? s2.semScore);
+                                  const annGrade = annScore !== null ? calculateGradeWithRules(annScore, rules) : null;
+                                  const semMeta = liveCurSem.semGrade ? getGradeMeta(liveCurSem.semGrade) : null;
+                                  const annMeta = annGrade ? getGradeMeta(annGrade) : null;
+                                  return (
+                                    <>
+                                      <td className="p-3 text-center">
+                                        {liveCurSem.semScore !== null ? (
+                                          <span className={`inline-block px-2 py-0.5 rounded-lg border text-[11px] font-bold whitespace-nowrap ${semMeta?.cls || 'bg-slate-50 text-slate-700 border-slate-200'}`}>
+                                            {liveCurSem.semScore} • {semMeta?.text || liveCurSem.semGrade}
+                                          </span>
+                                        ) : <span className="text-slate-300">—</span>}
+                                      </td>
+                                      <td className="p-3 text-center">
+                                        {annScore !== null ? (
+                                          <span className={`inline-block px-2 py-0.5 rounded-lg border text-[11px] font-bold whitespace-nowrap ${annMeta?.cls || 'bg-slate-50 text-slate-700 border-slate-200'}`}>
+                                            {annScore} • {annMeta?.text || annGrade}
+                                          </span>
+                                        ) : <span className="text-slate-300">—</span>}
+                                      </td>
+                                    </>
+                                  );
+                                })()}
                               </tr>
                             );
                           })}
                           {entryStudents.length === 0 && (
-                            <tr><td colSpan={6} className="p-6 text-center text-slate-400">Bu sinifdə şagird tapılmadı.</td></tr>
+                            <tr><td colSpan={8} className="p-6 text-center text-slate-400">Bu sinifdə şagird tapılmadı.</td></tr>
                           )}
                         </tbody>
                       </table>
@@ -1682,7 +1761,7 @@ export default function TeacherDashboard() {
                             <td className="p-3">{res.ksqAvg ?? '—'}</td>
                             <td className="p-3">{res.bsqVal ?? '—'}</td>
                             <td className="p-3 font-bold text-[#3478DB]">{res.semScore ?? '—'}</td>
-                            <td className="p-3 font-bold">{res.semGrade ?? '—'}</td>
+                            <td className="p-3">{(() => { const gm = res.semGrade ? getGradeMeta(res.semGrade) : null; return gm ? <span className={`inline-block px-2 py-0.5 rounded-lg border text-[11px] font-bold whitespace-nowrap ${gm.cls}`}>{gm.text}</span> : '—'; })()}</td>
                             <td className="p-3 text-slate-500">{res.formulaText}</td>
                           </tr>
                         );
@@ -1699,7 +1778,7 @@ export default function TeacherDashboard() {
                           <td className="p-3">{s1.semScore ?? '—'} ({s1.semGrade ?? '—'})</td>
                           <td className="p-3">{s2.semScore ?? '—'} ({s2.semGrade ?? '—'})</td>
                           <td className="p-3 font-bold text-[#3478DB]">{annScore ?? '—'}</td>
-                          <td className="p-3 font-bold">{annGrade ?? '—'}</td>
+                          <td className="p-3">{(() => { const gm = annGrade ? getGradeMeta(annGrade) : null; return gm ? <span className={`inline-block px-2 py-0.5 rounded-lg border text-[11px] font-bold whitespace-nowrap ${gm.cls}`}>{gm.text}</span> : '—'; })()}</td>
                         </tr>
                       );
                     })}
