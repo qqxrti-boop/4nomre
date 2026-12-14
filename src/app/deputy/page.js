@@ -789,7 +789,7 @@ export default function DeputyPage() {
                       Siniflər ({bsqForm.target_classes.length ? bsqForm.target_classes.join(', ') : 'Boş qalsa bütün siniflər'})
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {scopedClasses.map((c) => {
+                      {scopedClasses.filter((c) => isBsqGradeAllowed(c)).map((c) => {
                         const sel = bsqForm.target_classes.includes(c);
                         return (
                           <button

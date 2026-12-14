@@ -9,6 +9,7 @@ import {
   calculateGradeWithRules,
   computeSemesterResult,
   computeStudentDevelopmentMap,
+  isBsqAllowedForClassAndSubject,
 } from '../../lib/analytics';
 import {
   LayoutDashboard, Layers, ClipboardEdit, CheckCircle2, FileCheck2,
@@ -303,6 +304,7 @@ export default function TeacherDashboard() {
 
   const visiblePeriodsForEntryClass = ksqPeriods.filter((p) => {
     if ((p.eval_type || 'KSQ') !== 'BSQ') return true;
+    if (!isBsqAllowedForClassAndSubject(entryClass, entrySubject)) return false;
     if (!Array.isArray(p.target_classes) || p.target_classes.length === 0) return true;
     return p.target_classes.some((tc) => normClass(tc) === normClass(entryClass));
   });
@@ -1160,7 +1162,7 @@ export default function TeacherDashboard() {
                     return (
                       <div
                         key={tc.id}
-                        onClick={() => setFocusedClassCard(tc)}
+                        onClick={() => setFocusedClassCard((prev) => (prev?.id === tc.id ? null : tc))}
                         className={`p-4 rounded-2xl border transition cursor-pointer flex items-center justify-between gap-3 ${
                           isFocused ? 'border-2 border-[#3478DB] bg-[#EAF2FF]/30 shadow-sm' : 'border-slate-200 bg-white hover:border-[#3478DB]'
                         }`}
@@ -1194,9 +1196,9 @@ export default function TeacherDashboard() {
                 </div>
               </div>
 
-              {/* KSQ 1 - KSQ 8 Tarixləri Paneli (Şəkil 2) */}
-              {(focusedClassCard || myClasses[0]) && (() => {
-                const targetCard = focusedClassCard || myClasses[0];
+              {/* KSQ 1 - KSQ 8 Tarixləri Paneli (Yalnız sinif kartına kliklədikdə açılır) */}
+              {focusedClassCard && (() => {
+                const targetCard = focusedClassCard;
                 const todayIso = new Date().toISOString().slice(0, 10);
                 return (
                   <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 space-y-4 shadow-sm">

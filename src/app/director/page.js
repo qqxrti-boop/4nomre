@@ -10,6 +10,7 @@ import {
   computeDailyDirectorAlerts,
   computeUnifiedClassMatrix,
   computeStudentDevelopmentMap,
+  isBsqGradeAllowed,
 } from '../../lib/analytics';
 import {
   ShieldCheck, LogOut, BarChart3, Award, Layers, Users, BookOpen,
@@ -864,7 +865,7 @@ export default function DirectorPanel() {
                       Siniflər ({bsqForm.target_classes.length ? bsqForm.target_classes.join(', ') : 'Boş qalsa bütün siniflər'})
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {allClasses.map((c) => {
+                      {allClasses.filter((c) => isBsqGradeAllowed(c)).map((c) => {
                         const sel = bsqForm.target_classes.includes(c);
                         return (
                           <button

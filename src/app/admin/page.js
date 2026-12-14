@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import * as XLSX from 'xlsx';
 import { supabase, formatDuration } from '../../lib/supabase';
+import { isBsqGradeAllowed } from '../../lib/analytics';
 import {
   ShieldCheck, LogOut, LockKeyhole, CalendarDays, Users,
   UploadCloud, Download, History, Settings, MessageSquare,
@@ -101,6 +102,10 @@ export default function DedicatedAdminPanel() {
   const [studClass, setStudClass] = useState('5a');
   const [studSection, setStudSection] = useState('Azərbaycan');
   const [studClassFilter, setStudClassFilter] = useState('');
+  const [selectedClassIds, setSelectedClassIds] = useState([]);
+  const [selectedStudentIds, setSelectedStudentIds] = useState([]);
+  const [expandedKsqTeacher, setExpandedKsqTeacher] = useState(null);
+  const [expandedKsqPair, setExpandedKsqPair] = useState(null);
 
   // Class Results Modal
   const [resClass, setResClass] = useState('5a');
@@ -596,6 +601,38 @@ export default function DedicatedAdminPanel() {
 
   async function deleteStudent(id) {
     await supabase.from('students').delete().eq('id', id);
+    setSelectedStudentIds((prev) => prev.filter((x) => x !== id));
+    await refreshAll();
+  }
+
+  async function deleteSelectedClasses(idsToDelete) {
+    const cleanIds = (idsToDelete || []).filter(Boolean);
+    if (!cleanIds.length) return;
+    if (!confirm(`${cleanIds.length} sinfi silmək istədiyinizə əminsiniz?`)) return;
+    for (let i = 0; i < cleanIds.length; i += 200) {
+      await supabase.from('school_classes').delete().in('id', cleanIds.slice(i, i + 200));
+    }
+    setSelectedClassIds([]);
+    setStatusMsg(`${cleanIds.length} sinif silindi.`);
+    await refreshAll();
+  }
+
+  async function deleteSelectedStudents(idsToDelete) {
+    const cleanIds = (idsToDelete || []).filter(Boolean);
+    if (!cleanIds.length) return;
+    if (!confirm(`${cleanIds.length} şagirdi silmək istədiyinizə əminsiniz?`)) return;
+    for (let i = 0; i < cleanIds.length; i += 200) {
+      await supabase.from('students').delete().in('id', cleanIds.slice(i, i + 200));
+    }
+    setSelectedStudentIds([]);
+    setStatusMsg(`${cleanIds.length} şagird silindi.`);
+    await refreshAll();
+  }
+
+  async function deleteSubmissionRecord(subId) {
+    if (!confirm('Bu KSQ/BSQ qeydini və ona bağlı balları silmək istədiyinizə əminsiniz?')) return;
+    await supabase.from('ksq_submissions').delete().eq('id', subId);
+    setStatusMsg('KSQ/BSQ qeydi silindi.');
     await refreshAll();
   }
 
@@ -737,18 +774,6 @@ export default function DedicatedAdminPanel() {
                 <button onClick={() => enterViewAsMode('teacher', '/dashboard')} className="px-2 py-1 rounded-lg text-[11px] font-semibold hover:bg-white/15 transition">Müəllim</button>
               </div>
             )}
-            <button
-              onClick={toggleBlurStudents}
-              title={blurStudents ? 'Şagird adlarını göstər' : 'Şagird adlarını bulanıqlaşdır'}
-              className={`p-2 sm:px-3 sm:py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition border ${
-                blurStudents
-                  ? 'bg-amber-400/20 border-amber-300/40 text-amber-100 hover:bg-amber-400/30'
-                  : 'bg-white/10 border-white/15 text-[#EAF2FF] hover:bg-white/20'
-              }`}
-            >
-              {blurStudents ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">{blurStudents ? 'Adlar: Bulanıq' : 'Adlar: Açıq'}</span>
-            </button>
             <button
               onClick={refreshAll}
               disabled={refreshing}
@@ -1050,10 +1075,57 @@ export default function DedicatedAdminPanel() {
                     <button type="submit" className="px-3.5 py-2 rounded-xl bg-[#3478DB] text-white text-xs font-bold">{clsEditId ? 'Saxla' : 'Əlavə et'}</button>
                     {clsEditId && <button type="button" onClick={() => { setClsEditId(null); setClsIndex('a'); }} className="px-2.5 py-2 rounded-xl border text-xs">Ləğv</button>}
                   </form>
-                  <div className="divide-y max-h-[460px] overflow-y-auto">
+                  {(() => {
+                    const dbClassIds = mergedClasses.map((c) => c.id).filter(Boolean);
+                    const allClsSelected = dbClassIds.length > 0 && dbClassIds.every((id) => selectedClassIds.includes(id));
+                    return (
+                      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#F4F7FB] px-3 py-2 rounded-xl border border-slate-200/70 text-xs">
+                        <label className="inline-flex items-center gap-2 font-semibold text-[#172B4D] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={allClsSelected}
+                            onChange={(e) => setSelectedClassIds(e.target.checked ? dbClassIds : [])}
+                            className="rounded border-slate-300"
+                          />
+                          Hamısını seç ({dbClassIds.length})
+                        </label>
+                        <div className="flex items-center gap-2">
+                          {selectedClassIds.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => deleteSelectedClasses(selectedClassIds)}
+                              className="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-bold hover:bg-rose-700"
+                            >
+                              Seçilənləri sil ({selectedClassIds.length})
+                            </button>
+                          )}
+                          {dbClassIds.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => deleteSelectedClasses(dbClassIds)}
+                              className="px-2.5 py-1 rounded-lg border border-rose-200 text-rose-600 font-bold hover:bg-rose-50"
+                            >
+                              Hamısını sil
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
+                  <div className="divide-y max-h-[420px] overflow-y-auto">
                     {mergedClasses.map((c) => (
                       <div key={c.id || c.class_name} className="py-2.5 flex items-center justify-between text-sm">
                         <div className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            disabled={!c.id}
+                            checked={c.id ? selectedClassIds.includes(c.id) : false}
+                            onChange={(e) => {
+                              if (!c.id) return;
+                              setSelectedClassIds((prev) => e.target.checked ? [...prev, c.id] : prev.filter((x) => x !== c.id));
+                            }}
+                            className="rounded border-slate-300"
+                          />
                           <span className="px-2 py-0.5 rounded bg-[#EAF2FF] text-[#3478DB] font-bold text-xs">{c.grade_level}</span>
                           <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 font-semibold text-xs">{c.section_index}</span>
                           <span className="font-bold text-[#172B4D]">{c.class_name} sinfi</span>
@@ -1116,10 +1188,48 @@ export default function DedicatedAdminPanel() {
                     <input required value={studClass} onChange={(e) => setStudClass(e.target.value)} placeholder="Sinif (5a)" className="border rounded-xl px-2.5 py-2 text-xs bg-white" />
                     <button type="submit" className="px-3 py-2 rounded-xl bg-[#159B75] text-white text-xs font-bold">{studFormId ? 'Yenilə' : 'Əlavə et'}</button>
                   </form>
+                  {(() => {
+                    const filteredIds = filteredStudentsList.map((s) => s.id).filter(Boolean);
+                    const allStudSelected = filteredIds.length > 0 && filteredIds.every((id) => selectedStudentIds.includes(id));
+                    return (
+                      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#F4F7FB] px-3 py-2 rounded-xl border border-slate-200/70 text-xs">
+                        <label className="inline-flex items-center gap-2 font-semibold text-[#172B4D] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={allStudSelected}
+                            onChange={(e) => setSelectedStudentIds(e.target.checked ? filteredIds : [])}
+                            className="rounded border-slate-300"
+                          />
+                          Hamısını seç ({filteredIds.length})
+                        </label>
+                        <div className="flex items-center gap-2">
+                          {selectedStudentIds.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => deleteSelectedStudents(selectedStudentIds)}
+                              className="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-bold hover:bg-rose-700"
+                            >
+                              Seçilənləri sil ({selectedStudentIds.length})
+                            </button>
+                          )}
+                          {filteredIds.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => deleteSelectedStudents(filteredIds)}
+                              className="px-2.5 py-1 rounded-lg border border-rose-200 text-rose-600 font-bold hover:bg-rose-50"
+                            >
+                              Hamısını sil
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
                   <div className="overflow-x-auto max-h-96">
                     <table className="w-full text-left text-xs">
                       <thead>
                         <tr className="bg-[#F4F7FB] border-b text-slate-600 uppercase">
+                          <th className="py-2 px-2 w-8"></th>
                           <th className="py-2 px-3">Sinif</th>
                           <th className="py-2 px-3">UTİS</th>
                           <th className="py-2 px-3">Ad Soyad</th>
@@ -1129,6 +1239,14 @@ export default function DedicatedAdminPanel() {
                       <tbody className="divide-y">
                         {filteredStudentsList.map((s) => (
                           <tr key={s.id} className="hover:bg-[#F4F7FB]/60">
+                            <td className="py-2 px-2">
+                              <input
+                                type="checkbox"
+                                checked={selectedStudentIds.includes(s.id)}
+                                onChange={(e) => setSelectedStudentIds((prev) => e.target.checked ? [...prev, s.id] : prev.filter((x) => x !== s.id))}
+                                className="rounded border-slate-300"
+                              />
+                            </td>
                             <td className="py-2 px-3 font-bold text-[#172B4D]">{s.class_name}</td>
                             <td className="py-2 px-3 font-mono">{s.utis_code}</td>
                             <td className={`py-2 px-3 font-medium ${blurStudents ? 'blur-sm select-none' : ''}`}>{s.full_name}</td>
@@ -1237,12 +1355,41 @@ export default function DedicatedAdminPanel() {
           )}
 
           {/* TAB: KSQ & SUBJECTS */}
-          {tab === 'ksq' && (
+          {tab === 'ksq' && (() => {
+            const bsqEligibleClasses = [...new Set([...schoolClasses.map((sc) => sc.class_name), ...students.map((st) => st.class_name)].filter((c) => c && isBsqGradeAllowed(c)))]
+              .sort((a, b) => a.localeCompare(b, 'az', { numeric: true }));
+            const fullSubjectBsqClasses = bsqEligibleClasses.filter((c) => [4, 9, 11].includes(Number((c.match(/^\d+/) || [0])[0])));
+            const examSubjectBsqClasses = bsqEligibleClasses.filter((c) => [5, 6, 7, 8, 10].includes(Number((c.match(/^\d+/) || [0])[0])));
+
+            // Group KSQ submissions by teacher -> (class_name + subject) -> submissions
+            const teacherKsqMap = {};
+            visibleSubmissions.forEach((sub) => {
+              const tId = sub.teacher_id || 'unknown';
+              const tName = sub.profiles?.full_name || 'Naməlum müəllim';
+              if (!teacherKsqMap[tId]) teacherKsqMap[tId] = { teacherId: tId, teacherName: tName, pairs: {} };
+              const pairKey = `${tId}__${sub.class_name}__${sub.subject}`;
+              if (!teacherKsqMap[tId].pairs[pairKey]) {
+                teacherKsqMap[tId].pairs[pairKey] = {
+                  pairKey,
+                  className: sub.class_name,
+                  subject: sub.subject,
+                  items: [],
+                };
+              }
+              teacherKsqMap[tId].pairs[pairKey].items.push(sub);
+            });
+            const teacherKsqList = Object.values(teacherKsqMap).sort((a, b) => a.teacherName.localeCompare(b.teacherName, 'az'));
+
+            return (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-4 shadow-sm">
                 <div>
                   <h3 className="font-bold text-[#172B4D]">BSQ Aktivləşdirmə (Yalnız Rəhbərlik)</h3>
-                  <p className="text-xs text-slate-500">BSQ tarixini yalnız məktəb rəhbərliyi əlavə edib aktiv edir; KSQ tarixlərini müəllimlər özləri daxil edir.</p>
+                  <p className="text-xs text-slate-500">Azərbaycanda BSQ yalnız IV–XI siniflərdə keçirilir (I–III siniflərdə BSQ aparılmır).</p>
+                </div>
+                <div className="p-3 rounded-xl bg-amber-50/80 border border-amber-200 text-[11px] text-amber-900 space-y-1">
+                  <div><strong>• IV, IX və XI siniflər:</strong> Bütün fənlər üzrə BSQ aktivdir.</div>
+                  <div><strong>• V, VI, VII, VIII və X siniflər:</strong> Yalnız buraxılış imtahanı fənləri (Azərbaycan dili, Riyaziyyat, Xarici dil).</div>
                 </div>
                 <form onSubmit={addBsqPeriod} className="space-y-3 bg-[#EAF2FF]/60 p-3.5 rounded-xl border border-[#3478DB]/25">
                   <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
@@ -1255,14 +1402,19 @@ export default function DedicatedAdminPanel() {
                     <button type="submit" className="px-3 py-2 rounded-xl bg-[#3478DB] text-white text-xs font-bold">BSQ Aktiv Et</button>
                   </div>
                   <div>
-                    <div className="flex items-center justify-between text-[11px] text-slate-600 mb-1.5">
-                      <span className="font-semibold">Hansı siniflərdə açılsın? ({bsqTargetClasses.length ? `${bsqTargetClasses.length} sinif seçilib` : 'Boş qalsa bütün siniflər'})</span>
-                      {bsqTargetClasses.length > 0 && (
-                        <button type="button" onClick={() => setBsqTargetClasses([])} className="text-rose-600 font-semibold hover:underline">Hamısını təmizlə</button>
-                      )}
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-slate-600 mb-2">
+                      <span className="font-semibold">IV–XI Siniflər ({bsqTargetClasses.length ? `${bsqTargetClasses.length} sinif seçilib` : 'Boş qalsa bütün IV–XI siniflər'})</span>
+                      <div className="flex flex-wrap gap-1">
+                        <button type="button" onClick={() => setBsqTargetClasses(fullSubjectBsqClasses)} className="px-2 py-0.5 rounded bg-white border border-slate-200 font-semibold hover:bg-blue-50">IV, IX, XI</button>
+                        <button type="button" onClick={() => setBsqTargetClasses(examSubjectBsqClasses)} className="px-2 py-0.5 rounded bg-white border border-slate-200 font-semibold hover:bg-blue-50">V–VIII, X</button>
+                        <button type="button" onClick={() => setBsqTargetClasses(bsqEligibleClasses)} className="px-2 py-0.5 rounded bg-white border border-slate-200 font-semibold hover:bg-blue-50">Hamısı</button>
+                        {bsqTargetClasses.length > 0 && (
+                          <button type="button" onClick={() => setBsqTargetClasses([])} className="px-2 py-0.5 rounded bg-rose-50 text-rose-600 font-semibold">Təmizlə</button>
+                        )}
+                      </div>
                     </div>
                     <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
-                      {[...new Set([...schoolClasses.map((sc) => sc.class_name), ...students.map((st) => st.class_name)].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'az', { numeric: true })).map((c) => {
+                      {bsqEligibleClasses.map((c) => {
                         const sel = bsqTargetClasses.includes(c);
                         return (
                           <button
@@ -1278,19 +1430,90 @@ export default function DedicatedAdminPanel() {
                     </div>
                   </div>
                 </form>
-                <h4 className="font-bold text-slate-800 text-xs uppercase pt-2">Mövcud KSQ və BSQ Tarixləri ({ksqPeriods.length})</h4>
-                <div className="divide-y max-h-80 overflow-y-auto">
-                  {filterBySchool(ksqPeriods).map((k) => (
-                    <div key={k.id} className="py-2.5 flex justify-between items-center text-sm gap-2">
-                      <div><span><strong>[{k.eval_type || 'KSQ'}] {k.title}</strong> ({k.semester || 1}-ci yarımil)</span>{Array.isArray(k.target_classes) && k.target_classes.length > 0 && <div className="text-[11px] text-[#3478DB] font-semibold mt-0.5">Siniflər: {k.target_classes.join(', ')}</div>}</div>
-                      <div className="flex items-center gap-3 shrink-0">
-                        <span className="text-slate-500 font-mono text-xs">{k.ksq_date}</span>
-                        <button onClick={() => deleteKsqPeriod(k.id)} className="text-rose-500 hover:text-rose-700" title="Sil">
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+
+                <div className="space-y-2 pt-2">
+                  <h4 className="font-bold text-slate-800 text-xs uppercase">Müəllimlər üzrə KSQ / BSQ Tarixləri ({teacherKsqList.length} müəllim)</h4>
+                  <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                    {teacherKsqList.length ? teacherKsqList.map((t) => {
+                      const isTeacherOpen = expandedKsqTeacher === t.teacherId;
+                      const pairs = Object.values(t.pairs).sort((a, b) => a.className.localeCompare(b.className, 'az', { numeric: true }));
+                      return (
+                        <div key={t.teacherId} className="rounded-xl border border-slate-200 overflow-hidden bg-[#F4F7FB]/50">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setExpandedKsqTeacher(isTeacherOpen ? null : t.teacherId);
+                              setExpandedKsqPair(null);
+                            }}
+                            className="w-full px-3.5 py-2.5 flex items-center justify-between text-left hover:bg-[#EAF2FF]/60 transition"
+                          >
+                            <span className="font-bold text-xs text-[#172B4D]">{t.teacherName}</span>
+                            <span className="text-[11px] font-semibold text-[#3478DB]">{pairs.length} sinif/fənn {isTeacherOpen ? '▲' : '▼'}</span>
+                          </button>
+                          {isTeacherOpen && (
+                            <div className="p-2.5 pt-0 space-y-1.5 border-t border-slate-200/80 bg-white">
+                              {pairs.map((p) => {
+                                const isPairOpen = expandedKsqPair === p.pairKey;
+                                return (
+                                  <div key={p.pairKey} className="rounded-lg border border-slate-200/80 overflow-hidden">
+                                    <button
+                                      type="button"
+                                      onClick={() => setExpandedKsqPair(isPairOpen ? null : p.pairKey)}
+                                      className="w-full px-3 py-2 flex items-center justify-between text-left text-xs bg-[#F4F7FB] hover:bg-[#EAF2FF] transition"
+                                    >
+                                      <span className="font-semibold text-[#172B4D]">{p.className} sinfi • {p.subject}</span>
+                                      <span className="text-[11px] text-slate-500">{p.items.length} qiymətləndirmə {isPairOpen ? '▲' : '▼'}</span>
+                                    </button>
+                                    {isPairOpen && (
+                                      <div className="divide-y divide-slate-100 bg-white">
+                                        {p.items.map((sub) => (
+                                          <div key={sub.id} className="px-3 py-2 flex items-center justify-between text-xs">
+                                            <div>
+                                              <span className="font-bold text-[#172B4D]">[{sub.ksq_periods?.eval_type || 'KSQ'}] {sub.ksq_periods?.title || 'KSQ'}</span>
+                                              <span className="ml-2 text-slate-500 font-mono">{sub.ksq_periods?.ksq_date || '—'}</span>
+                                            </div>
+                                            <button
+                                              type="button"
+                                              onClick={() => deleteSubmissionRecord(sub.id)}
+                                              className="px-2 py-1 rounded bg-rose-50 text-rose-600 hover:bg-rose-100 font-bold text-[11px] inline-flex items-center gap-1"
+                                            >
+                                              <Trash2 className="w-3 h-3" /> Sil
+                                            </button>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }) : <p className="text-xs text-slate-400">Hələ müəllimlər tərəfindən daxil edilmiş KSQ yoxdur.</p>}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 pt-2 border-t">
+                  <h4 className="font-bold text-slate-800 text-xs uppercase">Bütün KSQ və BSQ Tarix Şablonları ({ksqPeriods.length})</h4>
+                  <div className="divide-y max-h-48 overflow-y-auto">
+                    {filterBySchool(ksqPeriods).map((k) => (
+                      <div key={k.id} className="py-2 flex justify-between items-center text-xs gap-2">
+                        <div>
+                          <span><strong>[{k.eval_type || 'KSQ'}] {k.title}</strong> ({k.semester || 1}-ci yarımil)</span>
+                          {Array.isArray(k.target_classes) && k.target_classes.length > 0 && (
+                            <div className="text-[11px] text-[#3478DB] font-semibold">Siniflər: {k.target_classes.join(', ')}</div>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-3 shrink-0">
+                          <span className="text-slate-500 font-mono">{k.ksq_date}</span>
+                          <button onClick={() => deleteKsqPeriod(k.id)} className="text-rose-500 hover:text-rose-700" title="Sil">
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
               </div>
               <div className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-4 shadow-sm">
@@ -1311,7 +1534,8 @@ export default function DedicatedAdminPanel() {
                 </div>
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {/* TAB: AUDIT */}
           {tab === 'audit' && (

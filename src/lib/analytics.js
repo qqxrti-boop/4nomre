@@ -456,3 +456,29 @@ export function computeStudentDevelopmentMap(student, scores = [], rules = DEFAU
     needsSupportNotice: needsSupportSubjects.length >= 2,
   };
 }
+
+export function isBsqGradeAllowed(className) {
+  const m = String(className || '').trim().match(/^(\d+)/);
+  if (!m) return true;
+  const grade = Number(m[1]);
+  return grade >= 4 && grade <= 11;
+}
+
+export function isBsqAllowedForClassAndSubject(className, subject) {
+  const m = String(className || '').trim().match(/^(\d+)/);
+  if (!m) return true;
+  const grade = Number(m[1]);
+  if (grade < 4 || grade > 11) return false; // I–III siniflərdə BSQ aparılmır
+  if ([4, 9, 11].includes(grade)) return true; // IV, IX, XI: bütün fənlər üzrə
+  // V, VI, VII, VIII və X siniflər: yalnız buraxılış imtahanı fənləri üzrə
+  const s = String(subject || '').toLowerCase();
+  return (
+    s.includes('azərbaycan dili') ||
+    s.includes('riyaziyyat') ||
+    s.includes('xarici dil') ||
+    s.includes('ingilis') ||
+    s.includes('rus dili') ||
+    s.includes('alman') ||
+    s.includes('fransız')
+  );
+}
