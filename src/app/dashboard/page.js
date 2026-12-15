@@ -5,6 +5,14 @@ import { useRouter } from 'next/navigation';
 import * as XLSX from 'xlsx';
 import { supabase, formatDuration } from '../../lib/supabase';
 import {
+  buildObservationLandscapeHtml,
+  buildObservationsSummaryHtml,
+  buildDocumentTableHtml,
+  printCleanHtml,
+  downloadWordHtml,
+  downloadPdfFromHtml,
+} from '../../lib/printDoc';
+import {
   DEFAULT_RULES,
   calculateGradeWithRules,
   computeSemesterResult,
@@ -1783,7 +1791,20 @@ export default function TeacherDashboard() {
                               <Trash2 className="w-3.5 h-3.5" /> Səhv KSQ-ni Sil
                             </button>
                           )}
-                          <button type="button" onClick={() => window.print()} className="px-3 py-1.5 rounded-xl border border-slate-200 text-slate-700 font-bold inline-flex items-center gap-1 hover:bg-slate-50">
+                          <button type="button" onClick={() => printCleanHtml(buildDocumentTableHtml({
+      title: `${entryClass || 'Sinif'} — ${entrySubject || 'Fənn'} Nəticə Cədvəli`,
+      subtitle: `${profile?.full_name || 'Müəllim'} • ${selectedPeriodObj?.title || ''}`,
+      schoolName: school?.name,
+      headers: ['№', 'UTİS', 'Şagird', 'Bal', 'Qiymət'],
+      rows: entryClassStudents.map((st, i) => {
+        const val = scoreMap[st.id];
+        const isAbs = val?.is_absent;
+        const sc = isAbs ? 'İ.E' : (val?.score ?? '—');
+        const gr = isAbs ? 'Qaib' : (val?.score !== undefined && val?.score !== '' && val?.score !== null ? calculateGradeWithRules(Number(val.score), rules) : '—');
+        return [i + 1, st.utis_code || '—', st.full_name, sc, gr];
+      }),
+      landscape: false,
+    }))} className="px-3 py-1.5 rounded-xl border border-slate-200 text-slate-700 font-bold inline-flex items-center gap-1 hover:bg-slate-50">
                             <Printer className="w-3.5 h-3.5" /> Çap / PDF
                           </button>
                           {!locked && (
@@ -1981,7 +2002,20 @@ export default function TeacherDashboard() {
                 <button onClick={() => exportSemesterExcel(activeTab === 'annual')} className="ml-auto inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#159B75] text-white text-xs font-semibold">
                   <Download className="w-3.5 h-3.5" /> Excel İxrac
                 </button>
-                <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#172B4D] text-white text-xs font-semibold">
+                <button onClick={() => printCleanHtml(buildDocumentTableHtml({
+      title: `${entryClass || 'Sinif'} — ${entrySubject || 'Fənn'} Nəticə Cədvəli`,
+      subtitle: `${profile?.full_name || 'Müəllim'} • ${selectedPeriodObj?.title || ''}`,
+      schoolName: school?.name,
+      headers: ['№', 'UTİS', 'Şagird', 'Bal', 'Qiymət'],
+      rows: entryClassStudents.map((st, i) => {
+        const val = scoreMap[st.id];
+        const isAbs = val?.is_absent;
+        const sc = isAbs ? 'İ.E' : (val?.score ?? '—');
+        const gr = isAbs ? 'Qaib' : (val?.score !== undefined && val?.score !== '' && val?.score !== null ? calculateGradeWithRules(Number(val.score), rules) : '—');
+        return [i + 1, st.utis_code || '—', st.full_name, sc, gr];
+      }),
+      landscape: false,
+    }))} className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#172B4D] text-white text-xs font-semibold">
                   <Printer className="w-3.5 h-3.5" /> Çap
                 </button>
               </div>
@@ -2097,16 +2131,45 @@ export default function TeacherDashboard() {
                   </div>
                 ))}
 
-                <h2 className="text-sm font-bold pt-4">Mənə Aid Dərs Müşahidələri</h2>
-                {observations.map((o) => (
-                  <div key={o.id} className="bg-white p-4 rounded-2xl border border-slate-200 space-y-1">
-                    <div className="flex justify-between text-xs font-bold">
-                      <span>{o.class_name} • {o.subject}</span>
-                      <span className="text-[#3478DB]">{o.rating}/5 • {o.observation_date}</span>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-4">
+                  <h2 className="text-sm font-bold">Mənə Aid Dərs Müşahidələri ({observations.length})</h2>
+                  {observations.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                      <button type="button" onClick={() => printCleanHtml(buildObservationsSummaryHtml(observations, school?.name))} className="px-2.5 py-1.5 rounded-lg bg-[#172B4D] text-white font-semibold inline-flex items-center gap-1">
+                        <Printer className="w-3.5 h-3.5" /> Hamısını Çap et
+                      </button>
+                      <button type="button" onClick={() => downloadWordHtml(buildObservationsSummaryHtml(observations, school?.name), 'Ders_Musahidelerim.doc')} className="px-2.5 py-1.5 rounded-lg bg-[#159B75] text-white font-semibold">
+                        Word
+                      </button>
+                      <button type="button" onClick={() => downloadPdfFromHtml(buildObservationsSummaryHtml(observations, school?.name), 'Ders_Musahidelerim.pdf', true)} className="px-2.5 py-1.5 rounded-lg bg-rose-600 text-white font-semibold">
+                        PDF
+                      </button>
                     </div>
-                    {o.recommendations && <p className="text-xs text-slate-700"><strong>Tövsiyə:</strong> {o.recommendations}</p>}
-                  </div>
-                ))}
+                  )}
+                </div>
+                {observations.map((o) => {
+                  const obsForPrint = { ...o, teacher: { full_name: profile?.full_name } };
+                  return (
+                    <div key={o.id} className="bg-white p-4 rounded-2xl border border-slate-200 space-y-2">
+                      <div className="flex flex-wrap justify-between items-center gap-2 text-xs font-bold">
+                        <span>{o.class_name} • {o.subject}</span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[#3478DB] mr-2">{o.rating}/5 • {o.observation_date}</span>
+                          <button type="button" onClick={() => printCleanHtml(buildObservationLandscapeHtml(obsForPrint, school?.name))} className="px-2.5 py-1 rounded-lg bg-[#172B4D] text-white font-semibold inline-flex items-center gap-1">
+                            <Printer className="w-3 h-3" /> Çap et
+                          </button>
+                          <button type="button" onClick={() => downloadWordHtml(buildObservationLandscapeHtml(obsForPrint, school?.name), `Ders_Musahidesi_${o.class_name}_${o.observation_date}.doc`)} className="px-2.5 py-1 rounded-lg bg-[#159B75] text-white font-semibold">
+                            Word
+                          </button>
+                          <button type="button" onClick={() => downloadPdfFromHtml(buildObservationLandscapeHtml(obsForPrint, school?.name), `Ders_Musahidesi_${o.class_name}_${o.observation_date}.pdf`, true)} className="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-semibold">
+                            PDF
+                          </button>
+                        </div>
+                      </div>
+                      {o.recommendations && <p className="text-xs text-slate-700"><strong>Tövsiyə:</strong> {o.recommendations}</p>}
+                    </div>
+                  );
+                })}
               </div>
 
               <form onSubmit={submitPractice} className="bg-white p-5 rounded-2xl border border-slate-200 space-y-3 h-fit">

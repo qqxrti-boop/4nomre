@@ -5,11 +5,20 @@ import { useRouter } from 'next/navigation';
 import * as XLSX from 'xlsx';
 import { supabase } from '../../lib/supabase';
 import {
+  buildObservationLandscapeHtml,
+  buildObservationsSummaryHtml,
+  buildDocumentTableHtml,
+  printCleanHtml,
+  downloadWordHtml,
+  downloadPdfFromHtml,
+} from '../../lib/printDoc';
+import {
   DEFAULT_RULES,
   calculateGradeWithRules,
   computeClassPriorities,
   computeDailyDirectorAlerts,
   computeUnifiedClassMatrix,
+  isBsqGradeAllowed,
 } from '../../lib/analytics';
 import {
   LayoutDashboard, Layers, Users, BarChart3, BookOpen, Eye, Award,
@@ -404,28 +413,18 @@ export default function DeputyPage() {
   }
 
   function exportObservationWord(obs) {
-    const html = buildObservationLandscapeHtml(obs);
-    const blob = new Blob(['\ufeff', html], { type: 'application/msword' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Ders_Musahidesi_Albom_${obs.class_name}_${obs.observation_date}.doc`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const html = buildObservationLandscapeHtml(obs, school?.name);
+    downloadWordHtml(html, `Ders_Musahidesi_${obs.class_name}_${obs.observation_date}.doc`);
+  }
+
+  function exportObservationPdf(obs) {
+    const html = buildObservationLandscapeHtml(obs, school?.name);
+    downloadPdfFromHtml(html, `Ders_Musahidesi_${obs.class_name}_${obs.observation_date}.pdf`, true);
   }
 
   function printObservationLandscape(obs) {
-    const html = buildObservationLandscapeHtml(obs);
-    const win = window.open('', '_blank', 'width=1120,height=760');
-    if (!win) {
-      alert('Çap pəncərəsi bloklandı. Brauzerdə pop-up icazəsini aktiv edin.');
-      return;
-    }
-    win.document.open();
-    win.document.write(html);
-    win.document.close();
-    win.focus();
-    setTimeout(() => { win.print(); }, 350);
+    const html = buildObservationLandscapeHtml(obs, school?.name);
+    printCleanHtml(html);
   }
 
   async function handleSavePlan(e) {
@@ -659,7 +658,13 @@ export default function DeputyPage() {
               <button onClick={exportDeputyExcel} className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#159B75] text-white hover:opacity-90 transition">
                 <Download className="w-3.5 h-3.5" /> Excel İxrac
               </button>
-              <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#172B4D] text-white hover:opacity-90 transition">
+              <button onClick={() => printCleanHtml(buildDocumentTableHtml({
+      title: 'Müavin Hesabatı — Sinif Prioritetləri',
+      subtitle: school?.name || 'Quba 4 №-li məktəb-lisey',
+      schoolName: school?.name,
+      headers: ['Sinif', 'Şagird', 'Orta Bal', 'Keyfiyyət %', 'Müvəffəqiyyət %', 'Status'],
+      rows: classPriorities.map((c) => [c.className, c.studentCount, c.avg ?? '—', `${c.quality ?? 0}%`, `${c.quantity ?? 0}%`, c.statusLabel || c.status]),
+    }))} className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#172B4D] text-white hover:opacity-90 transition">
                 <Printer className="w-3.5 h-3.5" /> Çap / PDF
               </button>
             </div>
@@ -1054,7 +1059,22 @@ export default function DeputyPage() {
 
               {/* Saved Observations List */}
               <div className="space-y-3">
-                <h3 className="text-sm font-bold text-[#172B4D]">Qeydə Alınmış Dərs Müşahidələri ({scopedObservations.length})</h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-[#172B4D]">Qeydə Alınmış Dərs Müşahidələri ({scopedObservations.length})</h3>
+                  {scopedObservations.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                      <button type="button" onClick={() => printCleanHtml(buildObservationsSummaryHtml(scopedObservations, school?.name))} className="px-2.5 py-1.5 rounded-lg bg-[#172B4D] text-white font-semibold inline-flex items-center gap-1">
+                        <Printer className="w-3.5 h-3.5" /> Hamısını Çap et
+                      </button>
+                      <button type="button" onClick={() => downloadWordHtml(buildObservationsSummaryHtml(scopedObservations, school?.name), 'Ders_Musahideleri_Muavin.doc')} className="px-2.5 py-1.5 rounded-lg bg-[#159B75] text-white font-semibold">
+                        Word
+                      </button>
+                      <button type="button" onClick={() => downloadPdfFromHtml(buildObservationsSummaryHtml(scopedObservations, school?.name), 'Ders_Musahideleri_Muavin.pdf', true)} className="px-2.5 py-1.5 rounded-lg bg-rose-600 text-white font-semibold">
+                        PDF
+                      </button>
+                    </div>
+                  )}
+                </div>
                 {scopedObservations.map((o) => {
                   const cs = o.criteria_scores || {};
                   const critCount = Array.isArray(cs.criteria) ? cs.criteria.length : 0;
@@ -1069,11 +1089,14 @@ export default function DeputyPage() {
                           <button onClick={() => setSelectedObs(selectedObs?.id === o.id ? null : o)} className="px-3 py-1.5 rounded-lg bg-[#EAF2FF] text-[#3478DB] text-xs font-semibold">
                             {selectedObs?.id === o.id ? 'Bağla' : 'Rubrikə Bax'}
                           </button>
-                          <button onClick={() => printObservationLandscape(o)} className="px-3 py-1.5 rounded-lg bg-[#172B4D] text-white text-xs font-semibold">
-                            Çap et
+                          <button onClick={() => printObservationLandscape(o)} className="px-3 py-1.5 rounded-lg bg-[#172B4D] text-white text-xs font-semibold inline-flex items-center gap-1">
+                            <Printer className="w-3 h-3" /> Çap et
                           </button>
                           <button onClick={() => exportObservationWord(o)} className="px-3 py-1.5 rounded-lg bg-[#159B75] text-white text-xs font-semibold">
-                            Yüklə
+                            Word
+                          </button>
+                          <button onClick={() => exportObservationPdf(o)} className="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold">
+                            PDF
                           </button>
                         </div>
                       </div>
@@ -1200,7 +1223,13 @@ export default function DeputyPage() {
                 <button onClick={exportDeputyExcel} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#159B75] text-white text-xs font-semibold">
                   <Download className="w-4 h-4" /> Excel Hesabatını Endir (.xlsx)
                 </button>
-                <button onClick={() => window.print()} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#172B4D] text-white text-xs font-semibold">
+                <button onClick={() => printCleanHtml(buildDocumentTableHtml({
+      title: 'Müavin Hesabatı — Sinif Prioritetləri',
+      subtitle: school?.name || 'Quba 4 №-li məktəb-lisey',
+      schoolName: school?.name,
+      headers: ['Sinif', 'Şagird', 'Orta Bal', 'Keyfiyyət %', 'Müvəffəqiyyət %', 'Status'],
+      rows: classPriorities.map((c) => [c.className, c.studentCount, c.avg ?? '—', `${c.quality ?? 0}%`, `${c.quantity ?? 0}%`, c.statusLabel || c.status]),
+    }))} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#172B4D] text-white text-xs font-semibold">
                   <Printer className="w-4 h-4" /> Çap Et / PDF Saxla
                 </button>
               </div>

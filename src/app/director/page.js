@@ -5,6 +5,14 @@ import { useRouter } from 'next/navigation';
 import * as XLSX from 'xlsx';
 import { supabase, calculateGrade } from '../../lib/supabase';
 import {
+  buildObservationLandscapeHtml,
+  buildObservationsSummaryHtml,
+  buildDocumentTableHtml,
+  printCleanHtml,
+  downloadWordHtml,
+  downloadPdfFromHtml,
+} from '../../lib/printDoc';
+import {
   DEFAULT_RULES,
   computeClassPriorities,
   computeDailyDirectorAlerts,
@@ -502,28 +510,18 @@ export default function DirectorPanel() {
   }
 
   function exportObservationWord(obs) {
-    const html = buildObservationLandscapeHtml(obs);
-    const blob = new Blob(['\ufeff', html], { type: 'application/msword' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Ders_Musahidesi_Albom_${obs.class_name}_${obs.observation_date}.doc`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const html = buildObservationLandscapeHtml(obs, school?.name);
+    downloadWordHtml(html, `Ders_Musahidesi_${obs.class_name}_${obs.observation_date}.doc`);
+  }
+
+  function exportObservationPdf(obs) {
+    const html = buildObservationLandscapeHtml(obs, school?.name);
+    downloadPdfFromHtml(html, `Ders_Musahidesi_${obs.class_name}_${obs.observation_date}.pdf`, true);
   }
 
   function printObservationLandscape(obs) {
-    const html = buildObservationLandscapeHtml(obs);
-    const win = window.open('', '_blank', 'width=1120,height=760');
-    if (!win) {
-      alert('Çap pəncərəsi bloklandı. Brauzerdə pop-up icazəsini aktiv edin.');
-      return;
-    }
-    win.document.open();
-    win.document.write(html);
-    win.document.close();
-    win.focus();
-    setTimeout(() => { win.print(); }, 350);
+    const html = buildObservationLandscapeHtml(obs, school?.name);
+    printCleanHtml(html);
   }
 
   return (
@@ -708,7 +706,13 @@ export default function DirectorPanel() {
                 </div>
                 <div className="flex gap-2">
                   <button onClick={exportQualityPlanExcel} className="px-3.5 py-2 rounded-xl bg-[#159B75] text-white text-xs font-bold flex items-center gap-1.5"><Download className="w-3.5 h-3.5" /> Excel</button>
-                  <button onClick={() => window.print()} className="px-3.5 py-2 rounded-xl bg-[#172B4D] text-white text-xs font-bold flex items-center gap-1.5"><Printer className="w-3.5 h-3.5" /> Çap</button>
+                  <button onClick={() => printCleanHtml(buildDocumentTableHtml({
+      title: 'Məktəb Üzrə Hesabat',
+      subtitle: school?.name || 'Quba 4 №-li məktəb-lisey',
+      schoolName: school?.name,
+      headers: ['Sinif', 'Şagird Sayı', 'Orta Bal', 'Keyfiyyət %', 'Müvəffəqiyyət %', 'Status'],
+      rows: classPriorities.map((c) => [c.className, c.studentCount, c.avg ?? '—', `${c.quality ?? 0}%`, `${c.quantity ?? 0}%`, c.statusLabel || c.status]),
+    }))} className="px-3.5 py-2 rounded-xl bg-[#172B4D] text-white text-xs font-bold flex items-center gap-1.5"><Printer className="w-3.5 h-3.5" /> Çap</button>
                 </div>
               </div>
 
@@ -793,7 +797,13 @@ export default function DirectorPanel() {
                   <h2 className="text-lg font-bold text-[#172B4D]">Məktəbin SWOT Analizi (Real Baza Göstəriciləri)</h2>
                   <p className="text-xs text-slate-500">Məlumatlar KSQ/BSQ nəticələri, sinif prioritetləri, dərs müşahidələri və inkişaf planlarından avtomatik hesablanır</p>
                 </div>
-                <button onClick={() => window.print()} className="px-3.5 py-2 rounded-xl bg-[#172B4D] text-white text-xs font-bold flex items-center gap-1.5">
+                <button onClick={() => printCleanHtml(buildDocumentTableHtml({
+      title: 'Məktəb Üzrə Hesabat',
+      subtitle: school?.name || 'Quba 4 №-li məktəb-lisey',
+      schoolName: school?.name,
+      headers: ['Sinif', 'Şagird Sayı', 'Orta Bal', 'Keyfiyyət %', 'Müvəffəqiyyət %', 'Status'],
+      rows: classPriorities.map((c) => [c.className, c.studentCount, c.avg ?? '—', `${c.quality ?? 0}%`, `${c.quantity ?? 0}%`, c.statusLabel || c.status]),
+    }))} className="px-3.5 py-2 rounded-xl bg-[#172B4D] text-white text-xs font-bold flex items-center gap-1.5">
                   <Printer className="w-3.5 h-3.5" /> Çap / PDF
                 </button>
               </div>
@@ -1326,7 +1336,20 @@ export default function DirectorPanel() {
                 <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <h2 className="font-bold text-[#172B4D]">Məktəb Üzrə Dərs Müşahidələri ({filteredObs.length})</h2>
-                    <div className="flex flex-wrap gap-1.5 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                      {filteredObs.length > 0 && (
+                        <>
+                          <button type="button" onClick={() => printCleanHtml(buildObservationsSummaryHtml(filteredObs, school?.name))} className="px-2.5 py-1.5 rounded-xl bg-[#172B4D] text-white font-semibold inline-flex items-center gap-1">
+                            <Printer className="w-3.5 h-3.5" /> Hamısını Çap et
+                          </button>
+                          <button type="button" onClick={() => downloadWordHtml(buildObservationsSummaryHtml(filteredObs, school?.name), 'Ders_Musahideleri_Umumi.doc')} className="px-2.5 py-1.5 rounded-xl bg-[#159B75] text-white font-semibold">
+                            Word
+                          </button>
+                          <button type="button" onClick={() => downloadPdfFromHtml(buildObservationsSummaryHtml(filteredObs, school?.name), 'Ders_Musahideleri_Umumi.pdf', true)} className="px-2.5 py-1.5 rounded-xl bg-rose-600 text-white font-semibold">
+                            PDF
+                          </button>
+                        </>
+                      )}
                       <button onClick={() => setObsFilter('all')} className={`px-3 py-1.5 rounded-xl font-semibold ${obsFilter === 'all' ? 'bg-[#3478DB] text-white' : 'bg-[#F4F7FB] text-slate-600'}`}>Hamısı ({observations.length})</button>
                       <button onClick={() => setObsFilter('mine')} className={`px-3 py-1.5 rounded-xl font-semibold ${obsFilter === 'mine' ? 'bg-[#3478DB] text-white' : 'bg-[#F4F7FB] text-slate-600'}`}>Öz müşahidələrim</button>
                       <button onClick={() => setObsFilter('deputy')} className={`px-3 py-1.5 rounded-xl font-semibold ${obsFilter === 'deputy' ? 'bg-[#3478DB] text-white' : 'bg-[#F4F7FB] text-slate-600'}`}>Müavinlərin müşahidələri</button>
@@ -1353,11 +1376,14 @@ export default function DirectorPanel() {
                                   {selectedObs?.id === o.id ? 'Bağla' : 'Rubrikə Bax'}
                                 </button>
                               )}
-                              <button onClick={() => printObservationLandscape(o)} className="px-3 py-1.5 rounded-lg bg-[#172B4D] text-white font-semibold">
-                                Çap et
+                              <button onClick={() => printObservationLandscape(o)} className="px-3 py-1.5 rounded-lg bg-[#172B4D] text-white font-semibold inline-flex items-center gap-1">
+                                <Printer className="w-3 h-3" /> Çap et
                               </button>
                               <button onClick={() => exportObservationWord(o)} className="px-3 py-1.5 rounded-lg bg-[#159B75] text-white font-semibold">
-                                Yüklə
+                                Word
+                              </button>
+                              <button onClick={() => exportObservationPdf(o)} className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-semibold">
+                                PDF
                               </button>
                             </div>
                           </div>
@@ -1420,7 +1446,13 @@ export default function DirectorPanel() {
                   <button onClick={exportDirectorReportExcel} className="px-4 py-2 rounded-xl bg-[#159B75] text-white text-xs font-bold flex items-center gap-1.5">
                     <Download className="w-4 h-4" /> Excel İxrac Et
                   </button>
-                  <button onClick={() => window.print()} className="px-4 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5">
+                  <button onClick={() => printCleanHtml(buildDocumentTableHtml({
+      title: 'Məktəb Üzrə Hesabat',
+      subtitle: school?.name || 'Quba 4 №-li məktəb-lisey',
+      schoolName: school?.name,
+      headers: ['Sinif', 'Şagird Sayı', 'Orta Bal', 'Keyfiyyət %', 'Müvəffəqiyyət %', 'Status'],
+      rows: classPriorities.map((c) => [c.className, c.studentCount, c.avg ?? '—', `${c.quality ?? 0}%`, `${c.quantity ?? 0}%`, c.statusLabel || c.status]),
+    }))} className="px-4 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5">
                     <Printer className="w-4 h-4" /> Çap / PDF
                   </button>
                 </div>
