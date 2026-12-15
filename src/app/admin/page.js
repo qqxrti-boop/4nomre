@@ -319,6 +319,19 @@ export default function DedicatedAdminPanel() {
     refreshAll();
   }
 
+  async function deleteUserAccount(userObj) {
+    if (!userObj || userObj.id === profile?.id) return;
+    if (!confirm(`"${userObj.full_name}" (${userObj.email}) hesabını sistemdən birdəfəlik silmək istədiyinizə əminsiniz?`)) return;
+    const { error: rpcErr } = await supabase.rpc('admin_delete_user', { target_user_id: userObj.id });
+    if (rpcErr) {
+      const { error: profErr } = await supabase.from('profiles').delete().eq('id', userObj.id);
+      if (profErr) return setStatusMsg('Silmə xətası: ' + profErr.message);
+    }
+    setSelectedUserId('');
+    setStatusMsg(`"${userObj.full_name}" hesabı silindi.`);
+    await refreshAll();
+  }
+
   async function saveAssignedClasses(userId) {
     const raw = classAssignEdits[userId] ?? '';
     const arr = raw.split(',').map((x) => x.trim()).filter(Boolean);
@@ -1653,12 +1666,20 @@ export default function DedicatedAdminPanel() {
                           {selectedUser.is_active === false ? 'Bloklanıb' : 'Aktiv'}
                         </span>
                         {selectedUser.id !== profile?.id && (
-                          <button
-                            onClick={() => toggleUserActive(selectedUser.id, selectedUser.is_active)}
-                            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${selectedUser.is_active === false ? 'bg-[#159B75] text-white' : 'bg-rose-600 text-white hover:bg-rose-700'}`}
-                          >
-                            {selectedUser.is_active === false ? 'Bloku Aç' : 'Hesabı Blokla'}
-                          </button>
+                          <>
+                            <button
+                              onClick={() => toggleUserActive(selectedUser.id, selectedUser.is_active)}
+                              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${selectedUser.is_active === false ? 'bg-[#159B75] text-white' : 'bg-amber-600 text-white hover:bg-amber-700'}`}
+                            >
+                              {selectedUser.is_active === false ? 'Bloku Aç' : 'Hesabı Blokla'}
+                            </button>
+                            <button
+                              onClick={() => deleteUserAccount(selectedUser)}
+                              className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-rose-600 text-white hover:bg-rose-700 inline-flex items-center gap-1 transition"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" /> İstifadəçini Sil
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>
