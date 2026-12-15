@@ -615,6 +615,15 @@ export default function DeputyPage() {
                 </button>
               );
             })}
+            <div className="pt-3 mt-3 border-t border-slate-100">
+              <button
+                onClick={() => { router.push('/dashboard?viewAs=teacher'); setSidebarOpen(false); }}
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold bg-[#159B75] text-white hover:bg-[#128665] shadow-sm transition"
+              >
+                <BookOpen className="w-4 h-4 shrink-0" />
+                <span className="truncate">Öz Siniflərim & KSQ</span>
+              </button>
+            </div>
           </nav>
 
           <div className="p-3 border-t border-slate-100 space-y-2">

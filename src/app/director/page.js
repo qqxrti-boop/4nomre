@@ -577,6 +577,15 @@ export default function DirectorPanel() {
           {sideBtn('practices', 'Uğurlu Təcrübələr', Sparkles)}
           {sideBtn('reports', 'Avtomatik Hesabatlar', FileSpreadsheet)}
           {sideBtn('notifications', 'Bildirişlər', Bell, dailyAlerts.length)}
+          <div className="pt-3 mt-3 border-t border-white/15">
+            <button
+              onClick={() => { router.push('/dashboard?viewAs=teacher'); setSidebarOpen(false); }}
+              className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-[#159B75] text-white hover:bg-[#128665] shadow-md transition"
+            >
+              <BookOpen className="w-4 h-4 shrink-0" />
+              <span className="truncate">Öz Siniflərim & KSQ</span>
+            </button>
+          </div>
         </aside>
 
         <main className="flex-1 p-4 sm:p-6 space-y-6 overflow-x-hidden">

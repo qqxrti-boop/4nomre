@@ -192,7 +192,7 @@ export default function TeacherDashboard() {
     const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
     const viewAsParam = params?.get('viewAs') === 'teacher';
 
-    if (prof.role === 'administrator' && viewAsParam) {
+    if (['administrator', 'director', 'deputy'].includes(prof.role) && viewAsParam) {
       setIsViewAs(true);
     } else if (prof.role === 'administrator') {
       router.replace('/admin');
@@ -648,11 +648,18 @@ export default function TeacherDashboard() {
     }
   }
 
-  async function addTeacherKsqDate(e, overrideCls, overrideSubj) {
-    e.preventDefault();
-    if (!tKsqTitle.trim() || !tKsqDate) { showToast('Ad və tarixi daxil edin', 'error'); return; }
+  async function addTeacherKsqDate(e, overrideCls, overrideSubj, directDate) {
+    if (e && e.preventDefault) e.preventDefault();
+    const useDate = directDate || tKsqDate;
+    const useTitle = tKsqTitle.trim();
+    if (!useTitle || !useDate) {
+      if (!directDate) showToast('Ad və tarixi daxil edin', 'error');
+      return;
+    }
     const targetCls = overrideCls || focusedClassCard?.class_name || entryClass || null;
     const targetSubj = overrideSubj || focusedClassCard?.subject || entrySubject || null;
+    const monthNum = Number(useDate.slice(5, 7));
+    const autoSemester = (monthNum >= 2 && monthNum <= 8) ? 2 : 1;
     const { data, error } = await supabase
       .from('ksq_periods')
       .insert({
@@ -660,15 +667,15 @@ export default function TeacherDashboard() {
         teacher_id: profile.id,
         class_name: targetCls,
         subject: targetSubj,
-        title: tKsqTitle.trim(),
-        ksq_date: tKsqDate,
+        title: useTitle,
+        ksq_date: useDate,
         eval_type: 'KSQ',
-        semester: Number(tKsqSem),
+        semester: autoSemester,
       })
       .select()
       .single();
     if (error) { showToast(error.message, 'error'); return; }
-    showToast(`${entryModeType} tarixi əlavə edildi`);
+    showToast(`${useTitle} tarixi avtomatik yadda saxlanıldı`);
     setTKsqTitle('');
     setTKsqDate('');
     setShowKsqForm(false);
@@ -950,10 +957,16 @@ export default function TeacherDashboard() {
         <div className="bg-[#172B4D] text-white px-4 py-2.5 flex items-center justify-between text-xs font-medium print:hidden">
           <div className="flex items-center gap-2">
             <Shield className="w-4 h-4 text-[#159B75]" />
-            <span>İdarəetmə Baxışı Aktivdir: Hazırda <strong>Müəllim Kabineti</strong>nə Rəhbər səlahiyyəti ilə baxırsınız.</span>
+            <span>
+              Müəllim Rejimi Aktivdir: Hazırda <strong>Müəllim Kabineti</strong>ndə öz siniflərinizi və KSQ ballarınızı idarə edirsiniz.
+            </span>
           </div>
-          <button onClick={() => router.push('/admin')} className="inline-flex items-center gap-1.5 bg-white/15 hover:bg-white/25 px-3 py-1 rounded-lg transition">
-            <ArrowLeft className="w-3.5 h-3.5" /> Rəhbər Panelinə Qayıt
+          <button
+            onClick={() => router.push(profile?.role === 'director' ? '/director' : profile?.role === 'deputy' ? '/deputy' : '/admin')}
+            className="inline-flex items-center gap-1.5 bg-white/15 hover:bg-white/25 px-3 py-1 rounded-lg transition"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />{' '}
+            {profile?.role === 'director' ? 'Direktor Panelinə Qayıt' : profile?.role === 'deputy' ? 'Müavin Panelinə Qayıt' : 'Admin Panelinə Qayıt'}
           </button>
         </div>
       )}
@@ -1448,13 +1461,13 @@ export default function TeacherDashboard() {
                                   )}
                                 </div>
                                 <div className="text-[11px] text-slate-500 mt-0.5">
-                                  {existing ? `Tarix: ${existing.ksq_date} (${existing.semester || (num <= 4 ? 1 : 2)}-ci yarımil)` : `${num <= 4 ? '1-ci yarımil' : '2-ci yarımil'}`}
+                                  {existing ? `Tarix: ${existing.ksq_date}` : 'Tarix seçilməyib'}
                                 </div>
                               </div>
                               <div className="flex items-center gap-1.5">
                                 <input
                                   type="date"
-                                  value={slotVal || todayIso}
+                                  value={slotVal}
                                   onChange={(e) => {
                                     const newDate = e.target.value;
                                     setKsqSlotDates((prev) => ({ ...prev, [slotKey]: newDate }));
@@ -1478,21 +1491,23 @@ export default function TeacherDashboard() {
                       </div>
 
                       {/* Əlavə KSQ Tarixi Qeyd Et */}
-                      <form onSubmit={(e) => addTeacherKsqDate(e, targetCard.class_name, targetCard.subject)} className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-3 border-t border-slate-100 items-end">
+                      <form onSubmit={(e) => addTeacherKsqDate(e, targetCard.class_name, targetCard.subject)} className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-slate-100 items-end">
                         <div>
                           <label className="block text-[11px] font-semibold text-slate-500 mb-1">Əlavə KSQ Adı</label>
                           <input type="text" placeholder="KSQ 9" value={tKsqTitle} onChange={(e) => setTKsqTitle(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
                         </div>
                         <div>
-                          <label className="block text-[11px] font-semibold text-slate-500 mb-1">Yarımil</label>
-                          <select value={tKsqSem} onChange={(e) => setTKsqSem(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white">
-                            <option value="1">1-ci yarımil</option>
-                            <option value="2">2-ci yarımil</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-semibold text-slate-500 mb-1">Tarix</label>
-                          <input type="date" value={tKsqDate} onChange={(e) => setTKsqDate(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                          <label className="block text-[11px] font-semibold text-slate-500 mb-1">Tarix (seçildikdə avtomatik saxlanır)</label>
+                          <input
+                            type="date"
+                            value={tKsqDate}
+                            onChange={(e) => {
+                              const d = e.target.value;
+                              setTKsqDate(d);
+                              if (d && tKsqTitle.trim()) addTeacherKsqDate(null, targetCard.class_name, targetCard.subject, d);
+                            }}
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                          />
                         </div>
                         <button type="submit" className="w-full py-2.5 px-4 rounded-xl bg-[#159B75] text-white text-xs font-bold hover:opacity-90">
                           + Əlavə KSQ Tarixi Qeyd Et
@@ -1644,11 +1659,16 @@ export default function TeacherDashboard() {
                       {showKsqForm && (
                         <form onSubmit={addTeacherKsqDate} className="p-3 bg-[#F4F7FB] rounded-xl flex flex-wrap gap-2 items-end">
                           <input type="text" placeholder="Məs: KSQ 3" value={tKsqTitle} onChange={(e) => setTKsqTitle(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-200 text-xs" />
-                          <input type="date" value={tKsqDate} onChange={(e) => setTKsqDate(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-200 text-xs" />
-                          <select value={tKsqSem} onChange={(e) => setTKsqSem(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-200 text-xs bg-white">
-                            <option value="1">1-ci yarımil</option>
-                            <option value="2">2-ci yarımil</option>
-                          </select>
+                          <input
+                            type="date"
+                            value={tKsqDate}
+                            onChange={(e) => {
+                              const d = e.target.value;
+                              setTKsqDate(d);
+                              if (d && tKsqTitle.trim()) addTeacherKsqDate(null, undefined, undefined, d);
+                            }}
+                            className="px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                          />
                           <button type="submit" className="px-3 py-2 rounded-lg bg-[#159B75] text-white text-xs font-semibold">Əlavə Et</button>
                         </form>
                       )}
