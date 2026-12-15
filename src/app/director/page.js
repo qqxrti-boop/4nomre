@@ -575,13 +575,24 @@ export default function DirectorPanel() {
           {sideBtn('practices', 'Uğurlu Təcrübələr', Sparkles)}
           {sideBtn('reports', 'Avtomatik Hesabatlar', FileSpreadsheet)}
           {sideBtn('notifications', 'Bildirişlər', Bell, dailyAlerts.length)}
-          <div className="pt-3 mt-3 border-t border-white/15">
+          <div className="pt-3 mt-3 border-t border-white/15 space-y-1.5">
             <button
-              onClick={() => { router.push('/dashboard?viewAs=teacher'); setSidebarOpen(false); }}
+              onClick={() => { router.push(`/dashboard?viewAs=teacher&teacherId=${profile?.id || ''}`); setSidebarOpen(false); }}
               className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-[#159B75] text-white hover:bg-[#128665] shadow-md transition"
             >
               <BookOpen className="w-4 h-4 shrink-0" />
               <span className="truncate">Öz Siniflərim & KSQ</span>
+            </button>
+            <button
+              onClick={() => {
+                const firstT = teachers?.[0]?.id || '';
+                router.push(`/dashboard?viewAs=teacher${firstT ? `&teacherId=${firstT}` : ''}`);
+                setSidebarOpen(false);
+              }}
+              className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/10 text-white hover:bg-white/20 transition"
+            >
+              <Eye className="w-4 h-4 shrink-0" />
+              <span className="truncate">Müəllim Kabinetinə Bax</span>
             </button>
           </div>
         </aside>

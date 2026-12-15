@@ -68,6 +68,8 @@ export default function TeacherDashboard() {
   const [refreshing, setRefreshing] = useState(false);
   const [profile, setProfile] = useState(null);
   const [isViewAs, setIsViewAs] = useState(false);
+  const [viewerProfile, setViewerProfile] = useState(null);
+  const [viewAsTeachers, setViewAsTeachers] = useState([]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
   const tabRestoredRef = useRef(false);
@@ -199,9 +201,27 @@ export default function TeacherDashboard() {
 
     const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
     const viewAsParam = params?.get('viewAs') === 'teacher';
+    const teacherIdParam = params?.get('teacherId') || '';
 
+    let activeProf = prof;
     if (['administrator', 'director', 'deputy'].includes(prof.role) && viewAsParam) {
       setIsViewAs(true);
+      setViewerProfile(prof);
+      const { data: tList } = await supabase
+        .from('profiles')
+        .select('*, schools(*)')
+        .eq('school_id', prof.school_id)
+        .order('full_name');
+      const allStaff = tList || [];
+      setViewAsTeachers(allStaff);
+
+      if (teacherIdParam) {
+        const matched = allStaff.find((t) => t.id === teacherIdParam);
+        if (matched) activeProf = matched;
+      } else if (prof.role === 'administrator') {
+        const firstTeacher = allStaff.find((t) => t.role === 'teacher') || allStaff[0];
+        if (firstTeacher) activeProf = firstTeacher;
+      }
     } else if (prof.role === 'administrator') {
       router.replace('/admin');
       return;
@@ -213,12 +233,12 @@ export default function TeacherDashboard() {
       return;
     }
 
-    setProfile(prof);
-    setSchool(prof.schools);
-    setEditFullName(prof.full_name || '');
-    setEditPhone(prof.phone || '');
-    setEditSubject(prof.subject || '');
-    await refreshAll(prof);
+    setProfile(activeProf);
+    setSchool(activeProf.schools || prof.schools);
+    setEditFullName(activeProf.full_name || '');
+    setEditPhone(activeProf.phone || '');
+    setEditSubject(activeProf.subject || '');
+    await refreshAll(activeProf);
     setLoading(false);
     flushOfflineQueue(prof);
   }
@@ -989,19 +1009,53 @@ export default function TeacherDashboard() {
   return (
     <div className="min-h-screen bg-[#F4F7FB] text-[#172B4D] flex flex-col">
       {isViewAs && (
-        <div className="bg-[#172B4D] text-white px-4 py-2.5 flex items-center justify-between text-xs font-medium print:hidden">
-          <div className="flex items-center gap-2">
-            <Shield className="w-4 h-4 text-[#159B75]" />
+        <div className="bg-[#172B4D] text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-medium print:hidden">
+          <div className="flex flex-wrap items-center gap-2">
+            <Shield className="w-4 h-4 text-[#159B75] shrink-0" />
             <span>
-              Müəllim Rejimi Aktivdir: Hazırda <strong>Müəllim Kabineti</strong>ndə öz siniflərinizi və KSQ ballarınızı idarə edirsiniz.
+              Müəllim Kabinetinə Baxış: <strong>{profile?.full_name}</strong>
             </span>
+            {viewAsTeachers.length > 0 && (
+              <select
+                value={profile?.id || ''}
+                onChange={async (e) => {
+                  const target = viewAsTeachers.find((t) => t.id === e.target.value);
+                  if (!target) return;
+                  setProfile(target);
+                  setSchool(target.schools || viewerProfile?.schools || school);
+                  setEditFullName(target.full_name || '');
+                  setEditPhone(target.phone || '');
+                  setEditSubject(target.subject || '');
+                  if (typeof window !== 'undefined') {
+                    const url = new URL(window.location.href);
+                    url.searchParams.set('teacherId', target.id);
+                    window.history.replaceState({}, '', url.toString());
+                  }
+                  await refreshAll(target);
+                }}
+                className="ml-2 px-2.5 py-1 rounded-lg bg-white text-[#172B4D] text-xs font-bold border border-white/20"
+              >
+                {viewAsTeachers.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.full_name} ({t.role === 'teacher' ? 'Müəllim' : t.role === 'director' ? 'Direktor' : t.role === 'deputy' ? 'Müavin' : t.role})
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
           <button
-            onClick={() => router.push(profile?.role === 'director' ? '/director' : profile?.role === 'deputy' ? '/deputy' : '/admin')}
+            onClick={() => {
+              const r = viewerProfile?.role || profile?.role;
+              router.push(r === 'director' ? '/director' : r === 'deputy' ? '/deputy' : '/admin');
+            }}
             className="inline-flex items-center gap-1.5 bg-white/15 hover:bg-white/25 px-3 py-1 rounded-lg transition"
           >
             <ArrowLeft className="w-3.5 h-3.5" />{' '}
-            {profile?.role === 'director' ? 'Direktor Panelinə Qayıt' : profile?.role === 'deputy' ? 'Müavin Panelinə Qayıt' : 'Admin Panelinə Qayıt'}
+            {(viewerProfile?.role || profile?.role) === 'director'
+              ? 'Direktor Panelinə Qayıt'
+              : (viewerProfile?.role || profile?.role) === 'deputy'
+                ? 'Müavin Panelinə Qayıt'
+                : 'Admin Panelinə Qayıt'}
           </button>
         </div>
       )}

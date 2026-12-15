@@ -330,15 +330,16 @@ export default function DedicatedAdminPanel() {
     await refreshAll();
   }
 
-  async function enterViewAsMode(targetRole, path) {
+  async function enterViewAsMode(targetRole, path, targetUserId = null) {
     if (profile?.id) {
       await supabase.from('score_audit_logs').insert({
         changed_by: profile.id,
         action_type: 'view_as_mode',
-        note: `Super Admin "${targetRole}" kabinetinə idarəetmə baxışı ilə daxil oldu`,
+        note: `Super Admin "${targetRole}" kabinetinə idarəetmə baxışı ilə daxil oldu${targetUserId ? ` (ID: ${targetUserId})` : ''}`,
       });
     }
-    router.push(`${path}?viewAs=${targetRole}`);
+    const qs = targetUserId ? `?viewAs=${targetRole}&teacherId=${targetUserId}` : `?viewAs=${targetRole}`;
+    router.push(`${path}${qs}`);
   }
 
   async function toggleUserActive(userId, currentVal) {
@@ -1505,7 +1506,7 @@ export default function DedicatedAdminPanel() {
                             )}
                             <button
                               type="button"
-                              onClick={() => enterViewAsMode('teacher', '/dashboard')}
+                              onClick={() => enterViewAsMode('teacher', '/dashboard', activeRow.user.id)}
                               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#159B75] border border-emerald-200 text-xs font-bold transition"
                             >
                               Kabinetə Keç
