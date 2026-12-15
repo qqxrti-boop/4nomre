@@ -292,9 +292,29 @@ export default function TeacherDashboard() {
     setSemSubject((prev) => (tcList.some((c) => c.subject === prev) ? prev : firstSubj));
     setSemClass((prev) => (tcList.some((c) => c.class_name === prev) ? prev : firstCls));
     if (!newClassSubject) setNewClassSubject(firstSubj || profObj.subject || subjData?.[0]?.name || '');
-    if (typeof window !== 'undefined') {
+    const { data: freshProf } = await supabase
+      .from('profiles')
+      .select('permissions, assigned_classes')
+      .eq('id', profObj.id)
+      .maybeSingle();
+    const effectivePerms = freshProf?.permissions ?? profObj.permissions ?? {};
+    const effectiveAssigned = freshProf?.assigned_classes ?? profObj.assigned_classes ?? [];
+    if (freshProf) {
+      setProfile((prev) => prev ? { ...prev, permissions: effectivePerms, assigned_classes: effectiveAssigned } : prev);
+    }
+    if (effectivePerms.classes_locked === false) {
+      if (typeof window !== 'undefined') {
+        localStorage.removeItem(`quba04_teacher_classes_locked_${profObj.id}`);
+      }
+      setClassesLocked(false);
+    } else if (effectivePerms.classes_locked === true) {
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(`quba04_teacher_classes_locked_${profObj.id}`, '1');
+      }
+      setClassesLocked(true);
+    } else if (typeof window !== 'undefined') {
       const storedLock = localStorage.getItem(`quba04_teacher_classes_locked_${profObj.id}`) === '1';
-      const hasAssigned = Array.isArray(profObj.assigned_classes) && profObj.assigned_classes.length > 0;
+      const hasAssigned = Array.isArray(effectiveAssigned) && effectiveAssigned.length > 0;
       setClassesLocked(storedLock || hasAssigned);
     }
     setRefreshing(false);
@@ -761,8 +781,15 @@ export default function TeacherDashboard() {
     refreshAll();
   }
 
-  function lockTeacherClasses() {
+  async function lockTeacherClasses() {
     if (!myClasses.length) { showToast('Əvvəlcə ən azı bir fənn və sinif əlavə edin', 'error'); return; }
+    const nextPermissions = { ...(profile?.permissions || {}), classes_locked: true };
+    const { error } = await supabase
+      .from('profiles')
+      .update({ permissions: nextPermissions })
+      .eq('id', profile.id);
+    if (error) { showToast(error.message, 'error'); return; }
+    setProfile((prev) => prev ? { ...prev, permissions: nextPermissions } : prev);
     if (typeof window !== 'undefined') {
       localStorage.setItem(`quba04_teacher_classes_locked_${profile.id}`, '1');
     }

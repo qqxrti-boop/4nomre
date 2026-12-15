@@ -106,6 +106,8 @@ export default function DedicatedAdminPanel() {
   const [selectedStudentIds, setSelectedStudentIds] = useState([]);
   const [expandedKsqTeacher, setExpandedKsqTeacher] = useState(null);
   const [expandedKsqPair, setExpandedKsqPair] = useState(null);
+  const [teacherClasses, setTeacherClasses] = useState([]);
+  const [classLockSearch, setClassLockSearch] = useState('');
 
   // Class Results Modal
   const [resClass, setResClass] = useState('5a');
@@ -171,6 +173,7 @@ export default function DedicatedAdminPanel() {
         { data: yrData },
         { data: rulesRow },
         { data: loginData },
+        { data: tcData },
       ] = await Promise.all([
         supabase.from('schools').select('*').order('name'),
         supabase.from('ksq_submissions').select('*, profiles(full_name), ksq_periods(title, ksq_date, eval_type), schools(name)').order('confirmed_at', { ascending: false }),
@@ -187,6 +190,7 @@ export default function DedicatedAdminPanel() {
         supabase.from('academic_years').select('*').order('name', { ascending: false }),
         supabase.from('system_rules').select('*').limit(1).maybeSingle(),
         supabase.from('login_history').select('*, profiles(full_name, role)').order('created_at', { ascending: false }).limit(50),
+        supabase.from('teacher_classes').select('*'),
       ]);
 
       setSchools(schData || []);
@@ -204,6 +208,7 @@ export default function DedicatedAdminPanel() {
       setAcademicYears(yrData || []);
       if (rulesRow) setSysRules((p) => ({ ...p, ...rulesRow }));
       setLoginHistory(loginData || []);
+      setTeacherClasses(tcData || []);
     } finally {
       setRefreshing(false);
     }
@@ -297,6 +302,23 @@ export default function DedicatedAdminPanel() {
       note: reason || `Super Admin tərəfindən ${hours} saatlıq kilid açıldı`,
     });
     setStatusMsg(`Kilid ${hours} saat müddətinə açıldı və tarixçəyə yazıldı.`);
+    await refreshAll();
+  }
+
+  async function toggleTeacherClassLock(targetProfile, shouldLock) {
+    if (!targetProfile?.id) return;
+    const nextPermissions = { ...(targetProfile.permissions || {}), classes_locked: shouldLock };
+    const { error } = await supabase
+      .from('profiles')
+      .update({ permissions: nextPermissions })
+      .eq('id', targetProfile.id);
+    if (error) return setStatusMsg('Xəta: ' + error.message);
+    await supabase.from('score_audit_logs').insert({
+      changed_by: profile?.id,
+      action_type: shouldLock ? 'lock_teacher_classes' : 'unlock_teacher_classes',
+      note: `${targetProfile.full_name} — sinif və fənn seçimi ${shouldLock ? 'kilidləndi' : 'açıldı'}`,
+    });
+    setStatusMsg(`${targetProfile.full_name} müəllimin sinif və fənn seçimi ${shouldLock ? 'kilidləndi' : 'açıldı'}.`);
     await refreshAll();
   }
 
@@ -1281,7 +1303,105 @@ export default function DedicatedAdminPanel() {
 
           {/* TAB: LOCKS */}
           {tab === 'locks' && (
-            <div className="space-y-4">
+            <div className="space-y-5">
+              {/* Müəllim Sinif və Fənn Seçimi Kilidi */}
+              {(() => {
+                const classLockCandidates = visibleProfiles.filter((u) => {
+                  const hasTc = teacherClasses.some((tc) => tc.teacher_id === u.id);
+                  const isLocked = u.permissions?.classes_locked === true;
+                  return u.role === 'teacher' || hasTc || isLocked;
+                }).filter((u) => {
+                  if (!classLockSearch.trim()) return true;
+                  const q = classLockSearch.toLowerCase();
+                  return (u.full_name || '').toLowerCase().includes(q) || (u.email || '').toLowerCase().includes(q);
+                });
+                const lockedTeacherCount = classLockCandidates.filter((u) => u.permissions?.classes_locked === true).length;
+                return (
+                  <div className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-4 shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h3 className="font-bold text-sm text-[#172B4D]">Müəllim Sinif və Fənn Seçimi Kilidi</h3>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Müəllim "Seçimi Təsdiqlə və Kilidlə" düyməsini vurduqda buradan kilidi aça və ya yenidən kilidləyə bilərsiniz ({lockedTeacherCount} kilidli).
+                        </p>
+                      </div>
+                      <div className="relative w-full sm:w-64">
+                        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                        <input
+                          type="text"
+                          value={classLockSearch}
+                          onChange={(e) => setClassLockSearch(e.target.value)}
+                          placeholder="Müəllim axtar..."
+                          className="w-full border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-xs bg-[#F4F7FB]/60"
+                        />
+                      </div>
+                    </div>
+                    <div className="overflow-x-auto max-h-80 overflow-y-auto border border-slate-100 rounded-xl">
+                      <table className="w-full text-left text-xs">
+                        <thead className="sticky top-0 bg-[#F4F7FB] border-b text-[11px] text-slate-600 uppercase">
+                          <tr>
+                            <th className="py-2.5 px-3">Müəllim</th>
+                            <th className="py-2.5 px-3">Seçilmiş Sinif və Fənlər</th>
+                            <th className="py-2.5 px-3">Status</th>
+                            <th className="py-2.5 px-3 text-right">Əməliyyat</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y">
+                          {classLockCandidates.length ? classLockCandidates.map((u) => {
+                            const uPairs = teacherClasses.filter((tc) => tc.teacher_id === u.id);
+                            const isClsLocked = u.permissions?.classes_locked === true;
+                            return (
+                              <tr key={u.id} className="hover:bg-[#F4F7FB]/50">
+                                <td className="py-2.5 px-3 font-semibold text-[#172B4D]">
+                                  {u.full_name}
+                                  {u.role !== 'teacher' && <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{u.role}</span>}
+                                </td>
+                                <td className="py-2.5 px-3 text-slate-600">
+                                  {uPairs.length ? (
+                                    <div className="flex flex-wrap gap-1">
+                                      {uPairs.slice(0, 4).map((p) => (
+                                        <span key={p.id} className="px-2 py-0.5 rounded-md bg-slate-100 text-[10px] font-medium">
+                                          {p.class_name} • {p.subject}
+                                        </span>
+                                      ))}
+                                      {uPairs.length > 4 && <span className="text-[10px] text-slate-400 font-semibold">+{uPairs.length - 4}</span>}
+                                    </div>
+                                  ) : <span className="text-slate-400">Hələ seçilməyib</span>}
+                                </td>
+                                <td className="py-2.5 px-3">
+                                  {isClsLocked
+                                    ? <span className="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[11px] font-semibold">Kilidli</span>
+                                    : <span className="px-2.5 py-0.5 rounded-full bg-[#159B75]/15 text-[#159B75] text-[11px] font-semibold">Açıq</span>}
+                                </td>
+                                <td className="py-2.5 px-3 text-right">
+                                  {isClsLocked ? (
+                                    <button
+                                      onClick={() => toggleTeacherClassLock(u, false)}
+                                      className="px-3 py-1 rounded-lg bg-[#159B75] hover:bg-[#128665] text-white text-[11px] font-bold transition"
+                                    >
+                                      Kilidi Aç
+                                    </button>
+                                  ) : (
+                                    <button
+                                      onClick={() => toggleTeacherClassLock(u, true)}
+                                      className="px-3 py-1 rounded-lg bg-slate-200 hover:bg-amber-500 hover:text-white text-slate-700 text-[11px] font-bold transition"
+                                    >
+                                      Kilidlə
+                                    </button>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          }) : (
+                            <tr><td colSpan="4" className="py-6 text-center text-slate-400">Uyğun müəllim tapılmadı.</td></tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                );
+              })()}
+
               <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
                 <div className="relative flex-1 min-w-[200px]">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
