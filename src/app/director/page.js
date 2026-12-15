@@ -147,7 +147,7 @@ export default function DirectorPanel() {
         supabase.from('school_classes').select('*').order('grade_level').order('section_index'),
         supabase.from('subjects').select('*').order('name'),
         supabase.from('profiles').select('*').order('full_name'),
-        supabase.from('ksq_submissions').select('*, profiles(full_name), ksq_periods(title, ksq_date, eval_type, semester)').order('confirmed_at', { ascending: false }),
+        supabase.from('ksq_submissions').select('*, ksq_periods(title, ksq_date, eval_type, semester)').order('confirmed_at', { ascending: false }),
         supabase.from('ksq_scores').select('score, grade, is_absent, student_id, submission_id, students(full_name, utis_code, class_name), ksq_submissions(subject, class_name, ksq_period_id, ksq_periods(title, ksq_date, eval_type, semester))'),
         supabase.from('ksq_periods').select('*').order('ksq_date', { ascending: false }),
         supabase.from('development_plans').select('*, assignee:profiles!development_plans_assigned_to_fkey(full_name, role)').order('created_at', { ascending: false }),
@@ -161,7 +161,8 @@ export default function DirectorPanel() {
       setSchoolClasses(clsData || []);
       setSubjects(subjData || []);
       setProfiles(profData || []);
-      setSubmissions(subData || []);
+      const profMap = Object.fromEntries((profData || []).map((p) => [p.id, p]));
+    setSubmissions((subData || []).map((s) => ({ ...s, profiles: profMap[s.teacher_id] ? { full_name: profMap[s.teacher_id].full_name } : null })));
       setScores(scData || []);
       setPeriods(periodData || []);
       setDevPlans(dpData || []);

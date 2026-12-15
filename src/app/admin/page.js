@@ -184,7 +184,7 @@ export default function DedicatedAdminPanel() {
         { data: tcData },
       ] = await Promise.all([
         supabase.from('schools').select('*').order('name'),
-        supabase.from('ksq_submissions').select('*, profiles(full_name), ksq_periods(title, ksq_date, eval_type), schools(name)').order('confirmed_at', { ascending: false }),
+        supabase.from('ksq_submissions').select('*, ksq_periods(title, ksq_date, eval_type, semester), schools(name)').order('confirmed_at', { ascending: false }),
         supabase.from('students').select('*, schools(name)').order('class_name').order('full_name').range(0, 4999),
         supabase.from('ksq_periods').select('*, schools(name)').order('ksq_date'),
         supabase.from('subjects').select('*').order('name'),
@@ -202,7 +202,8 @@ export default function DedicatedAdminPanel() {
       ]);
 
       setSchools(schData || []);
-      setSubmissions(subData || []);
+      const profMap = Object.fromEntries((profData || []).map((p) => [p.id, p]));
+      setSubmissions((subData || []).map((s) => ({ ...s, profiles: profMap[s.teacher_id] ? { full_name: profMap[s.teacher_id].full_name } : null })));
       setStudents(studData || []);
       setKsqPeriods(ksqData || []);
       setSubjects(subjData || []);

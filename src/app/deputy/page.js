@@ -207,7 +207,7 @@ export default function DeputyPage() {
       supabase.from('students').select('*').order('class_name').order('full_name').range(0, 4999),
       supabase.from('profiles').select('*').eq('school_id', sid).order('full_name'),
       supabase.from('ksq_periods').select('*').eq('school_id', sid).order('ksq_date', { ascending: false }),
-      supabase.from('ksq_submissions').select('*, profiles(full_name), ksq_periods(title, ksq_date, eval_type, semester)').eq('school_id', sid).order('confirmed_at', { ascending: false }),
+      supabase.from('ksq_submissions').select('*, ksq_periods(title, ksq_date, eval_type, semester)').eq('school_id', sid).order('confirmed_at', { ascending: false }),
       supabase.from('ksq_scores').select('*, students(full_name, class_name), ksq_submissions!inner(school_id, subject, class_name, teacher_id, confirmed_at, unlocked_until, ksq_period_id, ksq_periods(title, ksq_date, eval_type, semester))').eq('ksq_submissions.school_id', sid),
       supabase.from('development_plans').select('*').eq('school_id', sid).order('created_at', { ascending: false }),
       supabase.from('lesson_observations').select('*, teacher:profiles!lesson_observations_teacher_id_fkey(full_name), observer:profiles!lesson_observations_observer_id_fkey(full_name)').eq('school_id', sid).order('observation_date', { ascending: false }),
@@ -219,7 +219,8 @@ export default function DeputyPage() {
     setStudents(studData || []);
     setTeachers((profData || []).filter((p) => p.role === 'teacher'));
     setPeriods(periodData || []);
-    setSubmissions(subData || []);
+    const profMap = Object.fromEntries((profData || []).map((p) => [p.id, p]));
+    setSubmissions((subData || []).map((s) => ({ ...s, profiles: profMap[s.teacher_id] ? { full_name: profMap[s.teacher_id].full_name } : null })));
     setScores(scoreData || []);
     setPlans(planData || []);
     setObservations(obsData || []);
