@@ -10,7 +10,8 @@ import {
   UploadCloud, Download, History, Settings, MessageSquare,
   BarChart3, ArrowLeft, Pencil, Trash2, CheckCircle2, Printer,
   Layers, Plus, ExternalLink, Share2, X, GraduationCap, Award, Menu,
-  Search, RefreshCw, TrendingUp, BookOpen, Eye, EyeOff, Sliders, Database, Upload
+  Search, RefreshCw, TrendingUp, BookOpen, Eye, EyeOff, Sliders, Database, Upload,
+  Lock, Unlock, AlertTriangle
 } from 'lucide-react';
 
 export default function DedicatedAdminPanel() {
@@ -108,6 +109,8 @@ export default function DedicatedAdminPanel() {
   const [expandedKsqPair, setExpandedKsqPair] = useState(null);
   const [teacherClasses, setTeacherClasses] = useState([]);
   const [classLockSearch, setClassLockSearch] = useState('');
+  const [classLockFilter, setClassLockFilter] = useState('ALL');
+  const [selectedClassLockTeacherId, setSelectedClassLockTeacherId] = useState(null);
 
   // Class Results Modal
   const [resClass, setResClass] = useState('5a');
@@ -307,7 +310,7 @@ export default function DedicatedAdminPanel() {
 
   async function toggleTeacherClassLock(targetProfile, shouldLock) {
     if (!targetProfile?.id) return;
-    const nextPermissions = { ...(targetProfile.permissions || {}), classes_locked: shouldLock };
+    const nextPermissions = { ...(targetProfile.permissions || {}), classes_locked: shouldLock, classes_locked_at: shouldLock ? new Date().toISOString().slice(0, 10) : null };
     const { error } = await supabase
       .from('profiles')
       .update({ permissions: nextPermissions })
@@ -852,6 +855,7 @@ export default function DedicatedAdminPanel() {
           {sideBtn('quality', 'Keyfiyyət, Kəmiyyət, Orta Bal', Award)}
           {sideBtn('classes', 'Siniflər & Şagirdlər', GraduationCap)}
           {sideBtn('ksq', 'KSQ / BSQ & Fənlər', CalendarDays)}
+          {sideBtn('class_locks', 'Müəllim Sinif & Fənn Kilidləri', Lock)}
 
           <p className="px-3 pt-4 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#EAF2FF]/50">Nəzarət və İdarəetmə</p>
           {sideBtn('locks', 'Kilid İdarəetməsi', LockKeyhole, lockedSubCount)}
@@ -1301,107 +1305,250 @@ export default function DedicatedAdminPanel() {
             );
           })()}
 
-          {/* TAB: LOCKS */}
-          {tab === 'locks' && (
-            <div className="space-y-5">
-              {/* Müəllim Sinif və Fənn Seçimi Kilidi */}
-              {(() => {
-                const classLockCandidates = visibleProfiles.filter((u) => {
-                  const hasTc = teacherClasses.some((tc) => tc.teacher_id === u.id);
-                  const isLocked = u.permissions?.classes_locked === true;
-                  return u.role === 'teacher' || hasTc || isLocked;
-                }).filter((u) => {
-                  if (!classLockSearch.trim()) return true;
-                  const q = classLockSearch.toLowerCase();
-                  return (u.full_name || '').toLowerCase().includes(q) || (u.email || '').toLowerCase().includes(q);
-                });
-                const lockedTeacherCount = classLockCandidates.filter((u) => u.permissions?.classes_locked === true).length;
-                return (
-                  <div className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-4 shadow-sm">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <h3 className="font-bold text-sm text-[#172B4D]">Müəllim Sinif və Fənn Seçimi Kilidi</h3>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          Müəllim "Seçimi Təsdiqlə və Kilidlə" düyməsini vurduqda buradan kilidi aça və ya yenidən kilidləyə bilərsiniz ({lockedTeacherCount} kilidli).
-                        </p>
-                      </div>
-                      <div className="relative w-full sm:w-64">
-                        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                        <input
-                          type="text"
-                          value={classLockSearch}
-                          onChange={(e) => setClassLockSearch(e.target.value)}
-                          placeholder="Müəllim axtar..."
-                          className="w-full border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-xs bg-[#F4F7FB]/60"
-                        />
-                      </div>
+          {/* TAB: CLASS_LOCKS (Müəllim Sinif & Fənn Kilidləri) */}
+          {tab === 'class_locks' && (() => {
+            const allTeachersList = visibleProfiles.filter((u) => {
+              const hasTc = teacherClasses.some((tc) => tc.teacher_id === u.id);
+              const isLocked = u.permissions?.classes_locked === true;
+              return u.role === 'teacher' || hasTc || isLocked;
+            });
+
+            const teacherRows = allTeachersList.map((u) => {
+              const pairs = teacherClasses.filter((tc) => tc.teacher_id === u.id);
+              const isLocked = u.permissions?.classes_locked === true;
+              const status = isLocked ? 'LOCKED' : pairs.length === 0 ? 'EMPTY' : 'OPEN';
+              return { user: u, pairs, isLocked, status };
+            });
+
+            const totalCnt = teacherRows.length;
+            const lockedCnt = teacherRows.filter((r) => r.status === 'LOCKED').length;
+            const openCnt = teacherRows.filter((r) => r.status === 'OPEN').length;
+            const emptyCnt = teacherRows.filter((r) => r.status === 'EMPTY').length;
+
+            const filteredRows = teacherRows.filter((r) => {
+              if (classLockFilter !== 'ALL' && r.status !== classLockFilter) return false;
+              if (classLockSearch.trim()) {
+                const q = classLockSearch.toLowerCase();
+                return (r.user.full_name || '').toLowerCase().includes(q) || (r.user.email || '').toLowerCase().includes(q);
+              }
+              return true;
+            });
+
+            const activeRow = filteredRows.find((r) => r.user.id === selectedClassLockTeacherId) || filteredRows[0] || null;
+            const subjectMap = {};
+            if (activeRow) {
+              activeRow.pairs.forEach((p) => {
+                const subj = p.subject || 'Digər';
+                if (!subjectMap[subj]) subjectMap[subj] = [];
+                if (!subjectMap[subj].includes(p.class_name)) subjectMap[subj].push(p.class_name);
+              });
+            }
+            const groupedSubjects = Object.entries(subjectMap)
+              .sort(([a], [b]) => a.localeCompare(b, 'az'))
+              .map(([subj, clsList]) => ({
+                subject: subj,
+                classes: [...clsList].sort((a, b) => a.localeCompare(b, 'az', { numeric: true })),
+              }));
+
+            return (
+              <div className="space-y-4">
+                {/* Top 4 KPI cards */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm">
+                    <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Ümumi Müəllim</div>
+                    <div className="text-2xl font-extrabold text-[#172B4D] mt-1">{totalCnt}</div>
+                  </div>
+                  <div className="bg-amber-50/60 rounded-2xl border border-amber-200 p-4 shadow-sm">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-700 uppercase tracking-wider">
+                      <Lock className="w-3.5 h-3.5" /> Kilidlənib
                     </div>
-                    <div className="overflow-x-auto max-h-80 overflow-y-auto border border-slate-100 rounded-xl">
-                      <table className="w-full text-left text-xs">
-                        <thead className="sticky top-0 bg-[#F4F7FB] border-b text-[11px] text-slate-600 uppercase">
-                          <tr>
-                            <th className="py-2.5 px-3">Müəllim</th>
-                            <th className="py-2.5 px-3">Seçilmiş Sinif və Fənlər</th>
-                            <th className="py-2.5 px-3">Status</th>
-                            <th className="py-2.5 px-3 text-right">Əməliyyat</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y">
-                          {classLockCandidates.length ? classLockCandidates.map((u) => {
-                            const uPairs = teacherClasses.filter((tc) => tc.teacher_id === u.id);
-                            const isClsLocked = u.permissions?.classes_locked === true;
-                            return (
-                              <tr key={u.id} className="hover:bg-[#F4F7FB]/50">
-                                <td className="py-2.5 px-3 font-semibold text-[#172B4D]">
-                                  {u.full_name}
-                                  {u.role !== 'teacher' && <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{u.role}</span>}
-                                </td>
-                                <td className="py-2.5 px-3 text-slate-600">
-                                  {uPairs.length ? (
-                                    <div className="flex flex-wrap gap-1">
-                                      {uPairs.slice(0, 4).map((p) => (
-                                        <span key={p.id} className="px-2 py-0.5 rounded-md bg-slate-100 text-[10px] font-medium">
-                                          {p.class_name} • {p.subject}
-                                        </span>
-                                      ))}
-                                      {uPairs.length > 4 && <span className="text-[10px] text-slate-400 font-semibold">+{uPairs.length - 4}</span>}
-                                    </div>
-                                  ) : <span className="text-slate-400">Hələ seçilməyib</span>}
-                                </td>
-                                <td className="py-2.5 px-3">
-                                  {isClsLocked
-                                    ? <span className="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[11px] font-semibold">Kilidli</span>
-                                    : <span className="px-2.5 py-0.5 rounded-full bg-[#159B75]/15 text-[#159B75] text-[11px] font-semibold">Açıq</span>}
-                                </td>
-                                <td className="py-2.5 px-3 text-right">
-                                  {isClsLocked ? (
-                                    <button
-                                      onClick={() => toggleTeacherClassLock(u, false)}
-                                      className="px-3 py-1 rounded-lg bg-[#159B75] hover:bg-[#128665] text-white text-[11px] font-bold transition"
-                                    >
-                                      Kilidi Aç
-                                    </button>
-                                  ) : (
-                                    <button
-                                      onClick={() => toggleTeacherClassLock(u, true)}
-                                      className="px-3 py-1 rounded-lg bg-slate-200 hover:bg-amber-500 hover:text-white text-slate-700 text-[11px] font-bold transition"
-                                    >
-                                      Kilidlə
-                                    </button>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          }) : (
-                            <tr><td colSpan="4" className="py-6 text-center text-slate-400">Uyğun müəllim tapılmadı.</td></tr>
-                          )}
-                        </tbody>
-                      </table>
+                    <div className="text-2xl font-extrabold text-amber-800 mt-1">{lockedCnt}</div>
+                  </div>
+                  <div className="bg-emerald-50/60 rounded-2xl border border-emerald-200 p-4 shadow-sm">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#159B75] uppercase tracking-wider">
+                      <Unlock className="w-3.5 h-3.5" /> Açıqdır
+                    </div>
+                    <div className="text-2xl font-extrabold text-[#159B75] mt-1">{openCnt}</div>
+                  </div>
+                  <div className="bg-slate-50 rounded-2xl border border-slate-200/80 p-4 shadow-sm">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-500" /> Seçimsiz
+                    </div>
+                    <div className="text-2xl font-extrabold text-slate-700 mt-1">{emptyCnt}</div>
+                  </div>
+                </div>
+
+                {/* Filter bar */}
+                <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-bold text-[#172B4D]">Müəllim Sinif & Fənn Kilidləri ({filteredRows.length})</h2>
+                    <p className="text-xs text-slate-500 mt-0.5">Soldan müəllimi seçin; sağda onun fənləri, sinifləri və kilid açma düyməsi açılacaq.</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={classLockSearch}
+                      onChange={(e) => setClassLockSearch(e.target.value)}
+                      placeholder="Müəllim axtar..."
+                      className="border border-slate-200 rounded-xl px-3 py-2 text-xs bg-[#F4F7FB]/60 w-48"
+                    />
+                    <select
+                      value={classLockFilter}
+                      onChange={(e) => setClassLockFilter(e.target.value)}
+                      className="border border-slate-200 rounded-xl px-3 py-2 text-xs bg-white font-semibold"
+                    >
+                      <option value="ALL">Hamısı ({totalCnt})</option>
+                      <option value="LOCKED">Kilidlənib ({lockedCnt})</option>
+                      <option value="OPEN">Açıqdır ({openCnt})</option>
+                      <option value="EMPTY">Seçimsiz ({emptyCnt})</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Master-Detail Split */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                  {/* Left: Teacher list */}
+                  <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/80 p-3 shadow-sm">
+                    <div className="text-[11px] font-bold text-slate-400 uppercase px-2 pb-2">Müəllimlər ({filteredRows.length})</div>
+                    <div className="space-y-1.5 max-h-[520px] overflow-y-auto pr-1">
+                      {filteredRows.length ? filteredRows.map((r) => {
+                        const isSelected = activeRow?.user.id === r.user.id;
+                        return (
+                          <button
+                            key={r.user.id}
+                            type="button"
+                            onClick={() => setSelectedClassLockTeacherId(r.user.id)}
+                            className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-left text-xs font-semibold transition ${
+                              isSelected
+                                ? 'bg-indigo-600 text-white shadow-sm'
+                                : 'bg-[#F4F7FB]/70 text-[#172B4D] hover:bg-[#EAF2FF]'
+                            }`}
+                          >
+                            <span className="truncate">{r.user.full_name}</span>
+                            <span className="flex items-center gap-1.5 shrink-0">
+                              {r.status === 'LOCKED' ? (
+                                <Lock className={`w-3.5 h-3.5 ${isSelected ? 'text-amber-300' : 'text-amber-500'}`} />
+                              ) : r.status === 'OPEN' ? (
+                                <Unlock className={`w-3.5 h-3.5 ${isSelected ? 'text-emerald-200' : 'text-[#159B75]'}`} />
+                              ) : (
+                                <AlertTriangle className={`w-3.5 h-3.5 ${isSelected ? 'text-slate-200' : 'text-slate-400'}`} />
+                              )}
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                isSelected ? 'bg-white/20 text-white' : 'bg-white text-slate-700 border border-slate-200'
+                              }`}>
+                                {r.pairs.length}
+                              </span>
+                            </span>
+                          </button>
+                        );
+                      }) : (
+                        <div className="py-8 text-center text-xs text-slate-400">Uyğun müəllim tapılmadı.</div>
+                      )}
                     </div>
                   </div>
-                );
-              })()}
 
+                  {/* Right: Selected teacher details */}
+                  <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4">
+                    {activeRow ? (
+                      <>
+                        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="text-base font-bold text-[#172B4D]">{activeRow.user.full_name}</h3>
+                              {activeRow.isLocked ? (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">
+                                  <Lock className="w-3 h-3" />
+                                  Kilidlənib {activeRow.user.permissions?.classes_locked_at ? `(${activeRow.user.permissions.classes_locked_at})` : ''}
+                                </span>
+                              ) : activeRow.pairs.length > 0 ? (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-[#159B75] text-[11px] font-bold">
+                                  <Unlock className="w-3 h-3" /> Açıqdır
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-bold">
+                                  Seçimsiz
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-slate-500 mt-1">
+                              {activeRow.user.email || '—'} • 🏫 {activeRow.user.schools?.name || singleSchoolName}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {activeRow.isLocked ? (
+                              <button
+                                type="button"
+                                onClick={() => toggleTeacherClassLock(activeRow.user, false)}
+                                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-sm transition"
+                              >
+                                <Unlock className="w-3.5 h-3.5" /> Sinif Kilidini Aç
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => toggleTeacherClassLock(activeRow.user, true)}
+                                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-200 hover:bg-amber-500 hover:text-white text-slate-700 text-xs font-bold transition"
+                              >
+                                <Lock className="w-3.5 h-3.5" /> Sinifləri Kilidlə
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => enterViewAsMode('teacher', '/dashboard')}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#159B75] border border-emerald-200 text-xs font-bold transition"
+                            >
+                              Kabinetə Keç
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left text-xs">
+                            <thead>
+                              <tr className="bg-[#F4F7FB] border-b text-[11px] text-slate-500 uppercase">
+                                <th className="py-2.5 px-3">Fənn</th>
+                                <th className="py-2.5 px-3">Seçilmiş Siniflər</th>
+                                <th className="py-2.5 px-3 text-right">Say</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y">
+                              {groupedSubjects.length ? groupedSubjects.map((g) => (
+                                <tr key={g.subject} className="hover:bg-[#F4F7FB]/50">
+                                  <td className="py-3 px-3 font-bold text-indigo-600 align-top whitespace-nowrap">{g.subject}</td>
+                                  <td className="py-3 px-3">
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {g.classes.map((cls) => (
+                                        <span key={cls} className="px-2.5 py-0.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold">
+                                          {cls}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  </td>
+                                  <td className="py-3 px-3 text-right font-bold text-[#172B4D] align-top">{g.classes.length}</td>
+                                </tr>
+                              )) : (
+                                <tr>
+                                  <td colSpan="3" className="py-8 text-center text-slate-400">
+                                    Bu müəllim hələ heç bir fənn və sinif seçməyib.
+                                  </td>
+                                </tr>
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="py-12 text-center text-slate-400 text-sm">Soldan müəllim seçin.</div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* TAB: LOCKS (KSQ / BSQ 24 saatlıq kilidləri) */}
+          {tab === 'locks' && (
+            <div className="space-y-4">
               <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
                 <div className="relative flex-1 min-w-[200px]">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />

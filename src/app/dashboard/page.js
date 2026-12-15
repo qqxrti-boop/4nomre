@@ -783,7 +783,7 @@ export default function TeacherDashboard() {
 
   async function lockTeacherClasses() {
     if (!myClasses.length) { showToast('Əvvəlcə ən azı bir fənn və sinif əlavə edin', 'error'); return; }
-    const nextPermissions = { ...(profile?.permissions || {}), classes_locked: true };
+    const nextPermissions = { ...(profile?.permissions || {}), classes_locked: true, classes_locked_at: new Date().toISOString().slice(0, 10) };
     const { error } = await supabase
       .from('profiles')
       .update({ permissions: nextPermissions })
