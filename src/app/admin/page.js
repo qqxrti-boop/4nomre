@@ -695,7 +695,15 @@ export default function DedicatedAdminPanel() {
       const c = sc.ksq_submissions?.class_name || sc.students?.class_name;
       if (c !== resClass) return false;
       if (resSubject !== 'ALL' && sc.ksq_submissions?.subject !== resSubject) return false;
-      if (resKsqId !== 'ALL' && sc.ksq_submissions?.ksq_period_id !== resKsqId) return false;
+      if (resKsqId !== 'ALL') {
+        if (resKsqId.includes(':::')) {
+          const [pId, pSubj] = resKsqId.split(':::');
+          if (sc.ksq_submissions?.ksq_period_id !== pId) return false;
+          if (pSubj && sc.ksq_submissions?.subject !== pSubj) return false;
+        } else if (sc.ksq_submissions?.ksq_period_id !== resKsqId) {
+          return false;
+        }
+      }
       return true;
     });
     return { matchingScores };
@@ -2399,6 +2407,25 @@ export default function DedicatedAdminPanel() {
           {/* POPUP MODAL: CLASS KSQ RESULTS */}
           {showResultsModal && (() => {
             const { matchingScores } = getModalResults();
+            const classScores = visibleScores.filter((sc) => (sc.ksq_submissions?.class_name || sc.students?.class_name) === resClass);
+            const classSubjects = Array.from(new Set(classScores.map((sc) => sc.ksq_submissions?.subject).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'az'));
+            const periodOptionMap = new Map();
+            classScores.forEach((sc) => {
+              const subj = sc.ksq_submissions?.subject || 'Fənn';
+              if (resSubject !== 'ALL' && subj !== resSubject) return;
+              const pId = sc.ksq_submissions?.ksq_period_id;
+              const pTitle = sc.ksq_submissions?.ksq_periods?.title || 'KSQ';
+              if (!pId) return;
+              const key = `${pId}:::${subj}`;
+              if (!periodOptionMap.has(key)) {
+                periodOptionMap.set(key, { key, pId, subj, title: pTitle, count: 0 });
+              }
+              periodOptionMap.get(key).count += 1;
+            });
+            const classPeriodOptions = Array.from(periodOptionMap.values()).sort((a, b) => {
+              const sCmp = a.subj.localeCompare(b.subj, 'az');
+              return sCmp !== 0 ? sCmp : a.title.localeCompare(b.title, 'az');
+            });
             return (
               <div className="fixed inset-0 z-50 bg-[#172B4D]/60 backdrop-blur-sm flex items-center justify-center p-4">
                 <div className="bg-white rounded-3xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl border overflow-hidden">
@@ -2411,16 +2438,39 @@ export default function DedicatedAdminPanel() {
                   </div>
                   <div className="no-print p-4 border-b flex flex-wrap items-center justify-between gap-3">
                     <div className="flex flex-wrap gap-2">
-                      <select value={resClass} onChange={(e) => setResClass(e.target.value)} className="border rounded-xl px-3 py-1.5 text-xs bg-white font-semibold">
+                      <select
+                        value={resClass}
+                        onChange={(e) => {
+                          setResClass(e.target.value);
+                          setResSubject('ALL');
+                          setResKsqId('ALL');
+                        }}
+                        className="border rounded-xl px-3 py-1.5 text-xs bg-white font-semibold"
+                      >
                         {allKnownClasses.map((c) => <option key={c} value={c}>{c} sinfi</option>)}
                       </select>
-                      <select value={resSubject} onChange={(e) => setResSubject(e.target.value)} className="border rounded-xl px-3 py-1.5 text-xs bg-white">
-                        <option value="ALL">Bütün fənlər</option>
-                        {subjects.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
+                      <select
+                        value={resSubject}
+                        onChange={(e) => {
+                          setResSubject(e.target.value);
+                          setResKsqId('ALL');
+                        }}
+                        className="border rounded-xl px-3 py-1.5 text-xs bg-white"
+                      >
+                        <option value="ALL">Bütün fənlər ({classSubjects.length})</option>
+                        {classSubjects.map((sName) => <option key={sName} value={sName}>{sName}</option>)}
                       </select>
-                      <select value={resKsqId} onChange={(e) => setResKsqId(e.target.value)} className="border rounded-xl px-3 py-1.5 text-xs bg-white">
-                        <option value="ALL">Bütün KSQ/BSQ</option>
-                        {filterBySchool(ksqPeriods).map((k) => <option key={k.id} value={k.id}>{k.title}</option>)}
+                      <select
+                        value={resKsqId}
+                        onChange={(e) => setResKsqId(e.target.value)}
+                        className="border rounded-xl px-3 py-1.5 text-xs bg-white font-medium"
+                      >
+                        <option value="ALL">Bütün KSQ/BSQ ({classPeriodOptions.length})</option>
+                        {classPeriodOptions.map((opt) => (
+                          <option key={opt.key} value={opt.key}>
+                            {opt.subj} — {opt.title} ({opt.count} şagird)
+                          </option>
+                        ))}
                       </select>
                     </div>
                     <div className="flex flex-wrap gap-2">
