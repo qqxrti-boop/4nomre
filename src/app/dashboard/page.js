@@ -73,6 +73,7 @@ export default function TeacherDashboard() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
   const tabRestoredRef = useRef(false);
+  const lastLoadedTeacherIdRef = useRef(null);
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const savedTab = sessionStorage.getItem('quba04_tab_teacher');
@@ -288,12 +289,24 @@ export default function TeacherDashboard() {
     setKsqPeriods(finalPeriods);
     const allTc = tcData || [];
     setAllTeacherClasses(allTc);
+    const teacherChanged = lastLoadedTeacherIdRef.current !== profObj.id;
+    lastLoadedTeacherIdRef.current = profObj.id;
+
     const myTcOnly = allTc.filter((c) => c.teacher_id === profObj.id);
     setMyClasses(myTcOnly);
     const savedSubjsFromClasses = [...new Set(myTcOnly.map((c) => c.subject).filter(Boolean))];
     const savedSubjsFromProfile = (profObj?.subject || '').split(',').map((x) => x.trim()).filter(Boolean);
     const initialSubjs = [...new Set([...savedSubjsFromClasses, ...savedSubjsFromProfile])];
-    if (initialSubjs.length) {
+    if (teacherChanged) {
+      setSelectedSubjects(initialSubjs);
+      setActiveAssignSubject(initialSubjs[0] || '');
+      setSelectedClasses([]);
+      setSelectedKsqCardId(myTcOnly[0]?.id || '');
+      setEntryPeriodId('');
+      setScoresMap({});
+      setCurrentSubmission(null);
+      setKsqSlotDates({});
+    } else if (initialSubjs.length) {
       setSelectedSubjects((prev) => (prev.length ? prev : initialSubjs));
       setActiveAssignSubject((prev) => (prev && initialSubjs.includes(prev) ? prev : initialSubjs[0]));
     }
@@ -312,13 +325,13 @@ export default function TeacherDashboard() {
     const savedSubj = typeof window !== 'undefined' ? sessionStorage.getItem('quba04_teacher_entry_subject') : '';
     const savedCls = typeof window !== 'undefined' ? sessionStorage.getItem('quba04_teacher_entry_class') : '';
     const savedPer = typeof window !== 'undefined' ? sessionStorage.getItem('quba04_teacher_entry_period') : '';
-    setEntrySubject((prev) => (tcList.some((c) => c.subject === prev) ? prev : (tcList.some((c) => c.subject === savedSubj) ? savedSubj : firstSubj)));
-    setEntryClass((prev) => (tcList.some((c) => c.class_name === prev) ? prev : (tcList.some((c) => c.class_name === savedCls) ? savedCls : firstCls)));
-    if (savedPer && finalPeriods.some((p) => p.id === savedPer)) {
+    setEntrySubject((prev) => (!teacherChanged && tcList.some((c) => c.subject === prev) ? prev : (tcList.some((c) => c.subject === savedSubj) ? savedSubj : firstSubj)));
+    setEntryClass((prev) => (!teacherChanged && tcList.some((c) => c.class_name === prev) ? prev : (tcList.some((c) => c.class_name === savedCls) ? savedCls : firstCls)));
+    if (!teacherChanged && savedPer && finalPeriods.some((p) => p.id === savedPer)) {
       setEntryPeriodId((prev) => prev || savedPer);
     }
-    setSemSubject((prev) => (tcList.some((c) => c.subject === prev) ? prev : firstSubj));
-    setSemClass((prev) => (tcList.some((c) => c.class_name === prev) ? prev : firstCls));
+    setSemSubject((prev) => (!teacherChanged && tcList.some((c) => c.subject === prev) ? prev : firstSubj));
+    setSemClass((prev) => (!teacherChanged && tcList.some((c) => c.class_name === prev) ? prev : firstCls));
     if (!newClassSubject) setNewClassSubject(firstSubj || profObj.subject || subjData?.[0]?.name || '');
     const { data: freshProf } = await supabase
       .from('profiles')
