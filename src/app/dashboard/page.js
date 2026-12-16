@@ -301,7 +301,7 @@ export default function TeacherDashboard() {
       setSelectedSubjects(initialSubjs);
       setActiveAssignSubject(initialSubjs[0] || '');
       setSelectedClasses([]);
-      setSelectedKsqCardId(myTcOnly[0]?.id || '');
+      setFocusedClassCard(myTcOnly[0] || null);
       setEntryPeriodId('');
       setScoresMap({});
       setCurrentSubmission(null);
