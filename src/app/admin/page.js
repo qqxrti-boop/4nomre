@@ -1694,23 +1694,43 @@ export default function DedicatedAdminPanel() {
                 ? subjects.map((s) => s.name)
                 : subjects.map((s) => s.name).filter((n) => examSubjects.some((ex) => n.toLowerCase().includes(ex.toLowerCase()) || ex.toLowerCase().includes(n.toLowerCase())));
 
-            // Group all KSQ/BSQ periods by Owner (ADMIN_BSQ vs each teacher_id)
+            // Resolve exact teacher / creator for every KSQ & BSQ period (no generic "Ümumi" bucket)
             const schoolPeriods = filterBySchool(ksqPeriods);
-            const adminBsqPeriods = schoolPeriods.filter((k) => (k.eval_type || 'KSQ') === 'BSQ' || !k.teacher_id);
-            const teacherPeriodMap = {};
+            const normCls = (v = '') => String(v || '').trim().toLowerCase().replace(/\s+/g, '');
+            const periodOwnerMap = {};
             schoolPeriods.forEach((k) => {
-              if ((k.eval_type || 'KSQ') === 'BSQ' || !k.teacher_id) return;
-              const tProf = profiles.find((p) => p.id === k.teacher_id);
-              const tName = tProf?.full_name || 'Naməlum müəllim';
-              if (!teacherPeriodMap[k.teacher_id]) {
-                teacherPeriodMap[k.teacher_id] = { id: k.teacher_id, name: tName, items: [] };
+              let resolvedTeacherId = k.teacher_id || null;
+              if (!resolvedTeacherId) {
+                const subMatch = submissions.find((s) => s.ksq_period_id === k.id && s.teacher_id);
+                if (subMatch) resolvedTeacherId = subMatch.teacher_id;
               }
-              teacherPeriodMap[k.teacher_id].items.push(k);
+              if (!resolvedTeacherId && k.class_name && k.subject) {
+                const tcMatch = teacherClasses.find(
+                  (tc) => normCls(tc.class_name) === normCls(k.class_name) && tc.subject === k.subject
+                );
+                if (tcMatch) resolvedTeacherId = tcMatch.teacher_id;
+              }
+              const tProf = resolvedTeacherId ? profiles.find((p) => p.id === resolvedTeacherId) : null;
+              const cProf = k.created_by ? profiles.find((p) => p.id === k.created_by) : null;
+              const roleLabel = (r) => (r === 'administrator' ? 'Admin' : r === 'director' ? 'Direktor' : r === 'deputy' ? 'Müavin' : 'Müəllim');
+
+              let ownerId = 'UNASSIGNED';
+              let ownerName = 'Təyin edilməmiş';
+              if (tProf) {
+                ownerId = tProf.id;
+                ownerName = tProf.full_name;
+              } else if (cProf) {
+                ownerId = `CREATOR_${cProf.id}`;
+                ownerName = `${cProf.full_name} (${roleLabel(cProf.role)})`;
+              }
+
+              const rowTeacherName = tProf?.full_name || (cProf ? `${cProf.full_name} (${roleLabel(cProf.role)})` : 'Təyin edilməyib');
+              if (!periodOwnerMap[ownerId]) {
+                periodOwnerMap[ownerId] = { id: ownerId, name: ownerName, items: [] };
+              }
+              periodOwnerMap[ownerId].items.push({ ...k, _resolvedOwnerName: rowTeacherName });
             });
-            const ownerList = [
-              { id: 'ADMIN_BSQ', name: 'Rəhbərlik / Ümumi (BSQ)', items: adminBsqPeriods },
-              ...Object.values(teacherPeriodMap).sort((a, b) => a.name.localeCompare(b.name, 'az')),
-            ];
+            const ownerList = Object.values(periodOwnerMap).sort((a, b) => a.name.localeCompare(b.name, 'az'));
             const activeOwner = ownerList.find((o) => o.id === selectedKsqOwnerId) || ownerList[0];
 
             // Group activeOwner.items by subject
@@ -1804,7 +1824,7 @@ export default function DedicatedAdminPanel() {
                 <div className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-4 shadow-sm">
                   <div>
                     <h3 className="font-bold text-[#172B4D]">Mövcud KSQ və BSQ Tarixləri</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">Soldan müəllim və ya Rəhbərlik (BSQ) seçin; sağda fənlər üzrə yığcam cədvəl açılacaq.</p>
+                    <p className="text-xs text-slate-500 mt-0.5">Soldan müəllimi və ya qeyd edən rəhbər şəxsi seçin; sağda fənlər üzrə tarix cədvəli açılacaq.</p>
                   </div>
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
                     <div className="lg:col-span-4 border border-slate-200/80 rounded-2xl p-3 bg-[#F4F7FB]/40">
@@ -1848,6 +1868,7 @@ export default function DedicatedAdminPanel() {
                                 <tr className="border-b text-[10px] text-slate-400 uppercase bg-white">
                                   <th className="py-2 px-4">Summativ</th>
                                   <th className="py-2 px-4">Sinif</th>
+                                  <th className="py-2 px-4">Müəllim / Qeyd edən</th>
                                   <th className="py-2 px-4">Tarix</th>
                                   <th className="py-2 px-4 text-right">Əməliyyat</th>
                                 </tr>
@@ -1866,6 +1887,7 @@ export default function DedicatedAdminPanel() {
                                         <span className="font-bold text-[#172B4D]">{k.title}</span>
                                       </td>
                                       <td className="py-2.5 px-4 font-bold text-indigo-600">{clsLabel}</td>
+                                      <td className="py-2.5 px-4 text-slate-700 font-medium">{k._resolvedOwnerName || activeOwner?.name || '—'}</td>
                                       <td className="py-2.5 px-4 font-mono text-slate-600">{k.ksq_date}</td>
                                       <td className="py-2.5 px-4 text-right">
                                         <button

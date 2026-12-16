@@ -1012,19 +1012,30 @@ export default function DirectorPanel() {
 
           {/* KSQ / BSQ TARİXLƏRİ */}
           {tab === 'ksq_dates' && (() => {
-            const adminBsqPeriods = periods.filter((k) => (k.eval_type || 'KSQ') === 'BSQ' || !k.teacher_id);
-            const teacherPeriodMap = {};
+            const periodOwnerMap = {};
+            const roleLabel = (r) => (r === 'administrator' ? 'Admin' : r === 'director' ? 'Direktor' : r === 'deputy' ? 'Müavin' : 'Müəllim');
             periods.forEach((k) => {
-              if ((k.eval_type || 'KSQ') === 'BSQ' || !k.teacher_id) return;
-              const tProf = profiles.find((p) => p.id === k.teacher_id);
-              const tName = tProf?.full_name || 'Naməlum müəllim';
-              if (!teacherPeriodMap[k.teacher_id]) teacherPeriodMap[k.teacher_id] = { id: k.teacher_id, name: tName, items: [] };
-              teacherPeriodMap[k.teacher_id].items.push(k);
+              let resolvedTeacherId = k.teacher_id || null;
+              if (!resolvedTeacherId) {
+                const subMatch = submissions.find((s) => s.ksq_period_id === k.id && s.teacher_id);
+                if (subMatch) resolvedTeacherId = subMatch.teacher_id;
+              }
+              const tProf = resolvedTeacherId ? profiles.find((p) => p.id === resolvedTeacherId) : null;
+              const cProf = k.created_by ? profiles.find((p) => p.id === k.created_by) : null;
+              let ownerId = 'UNASSIGNED';
+              let ownerName = 'Təyin edilməmiş';
+              if (tProf) {
+                ownerId = tProf.id;
+                ownerName = tProf.full_name;
+              } else if (cProf) {
+                ownerId = `CREATOR_${cProf.id}`;
+                ownerName = `${cProf.full_name} (${roleLabel(cProf.role)})`;
+              }
+              const rowTeacherName = tProf?.full_name || (cProf ? `${cProf.full_name} (${roleLabel(cProf.role)})` : 'Təyin edilməyib');
+              if (!periodOwnerMap[ownerId]) periodOwnerMap[ownerId] = { id: ownerId, name: ownerName, items: [] };
+              periodOwnerMap[ownerId].items.push({ ...k, _resolvedOwnerName: rowTeacherName });
             });
-            const ownerList = [
-              { id: 'ADMIN_BSQ', name: 'Rəhbərlik / Ümumi (BSQ)', items: adminBsqPeriods },
-              ...Object.values(teacherPeriodMap).sort((a, b) => a.name.localeCompare(b.name, 'az')),
-            ];
+            const ownerList = Object.values(periodOwnerMap).sort((a, b) => a.name.localeCompare(b.name, 'az'));
             const activeOwner = ownerList.find((o) => o.id === selectedKsqOwnerId) || ownerList[0];
             const subjMap = {};
             (activeOwner?.items || []).forEach((k) => {
@@ -1079,6 +1090,7 @@ export default function DirectorPanel() {
                             <tr className="border-b text-[10px] text-slate-400 uppercase bg-white">
                               <th className="py-2 px-4">Summativ</th>
                               <th className="py-2 px-4">Sinif</th>
+                              <th className="py-2 px-4">Müəllim / Qeyd edən</th>
                               <th className="py-2 px-4">Tarix</th>
                             </tr>
                           </thead>
@@ -1094,6 +1106,7 @@ export default function DirectorPanel() {
                                     <span className="font-bold text-[#172B4D]">{k.title}</span>
                                   </td>
                                   <td className="py-2.5 px-4 font-bold text-indigo-600">{clsLabel}</td>
+                                  <td className="py-2.5 px-4 text-slate-700 font-medium">{k._resolvedOwnerName || activeOwner?.name || '—'}</td>
                                   <td className="py-2.5 px-4 font-mono text-slate-600">{k.ksq_date}</td>
                                 </tr>
                               );
