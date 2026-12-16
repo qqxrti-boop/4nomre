@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import * as XLSX from 'xlsx';
 import { supabase, formatDuration } from '../../lib/supabase';
-import { isBsqGradeAllowed } from '../../lib/analytics';
+import { isBsqGradeAllowed, calculateGradeWithRules, computeSemesterResult, DEFAULT_RULES } from '../../lib/analytics';
 import {
   ShieldCheck, LogOut, LockKeyhole, CalendarDays, Users,
   UploadCloud, Download, History, Settings, MessageSquare,
@@ -271,15 +271,39 @@ export default function DedicatedAdminPanel() {
     return true;
   });
 
-  const qMap = {};
+  // Aggregate per unique student within each (class, subject) so multiple KSQ tests don't multiply student counts
+  const qStudentBuckets = {};
   qFilteredScores.forEach((s) => {
     const cls = s.ksq_submissions?.class_name || s.students?.class_name || 'Digər';
     const subj = s.ksq_submissions?.subject || 'Ümumi';
-    const key = `${cls}__${subj}`;
-    if (!qMap[key]) qMap[key] = { cls, subj, total: 0, g2: 0, g3: 0, g4: 0, g5: 0, sum: 0 };
+    const studId = s.student_id || s.students?.id || s.id;
+    const stKey = `${cls}__${subj}__${studId}`;
+    if (!qStudentBuckets[stKey]) {
+      qStudentBuckets[stKey] = { cls, subj, studId, ksqVals: [], bsqVals: [] };
+    }
+    const evalType = s.ksq_submissions?.ksq_periods?.eval_type || 'KSQ';
+    if (evalType === 'BSQ') {
+      qStudentBuckets[stKey].bsqVals.push(Number(s.score));
+    } else {
+      qStudentBuckets[stKey].ksqVals.push(Number(s.score));
+    }
+  });
+
+  const qStudentResults = Object.values(qStudentBuckets).map((b) => {
+    const bsqVal = b.bsqVals.length ? b.bsqVals[b.bsqVals.length - 1] : null;
+    const res = computeSemesterResult(b.ksqVals, bsqVal, DEFAULT_RULES);
+    const finalScore = res.semScore ?? 0;
+    const finalGrade = res.semGrade ?? calculateGradeWithRules(finalScore, DEFAULT_RULES) ?? 2;
+    return { cls: b.cls, subj: b.subj, score: finalScore, grade: finalGrade };
+  });
+
+  const qMap = {};
+  qStudentResults.forEach((r) => {
+    const key = `${r.cls}__${r.subj}`;
+    if (!qMap[key]) qMap[key] = { cls: r.cls, subj: r.subj, total: 0, g2: 0, g3: 0, g4: 0, g5: 0, sum: 0 };
     qMap[key].total++;
-    qMap[key]['g' + s.grade]++;
-    qMap[key].sum += Number(s.score);
+    qMap[key]['g' + r.grade]++;
+    qMap[key].sum += Number(r.score);
   });
   const qRows = Object.values(qMap).sort((a, b) => a.cls.localeCompare(b.cls)).map((d) => ({
     ...d,
@@ -288,10 +312,10 @@ export default function DedicatedAdminPanel() {
     quality: (((d.g4 + d.g5) / d.total) * 100).toFixed(1),
   }));
 
-  const qTotal = qFilteredScores.length;
-  const qAvgAll = qTotal ? (qFilteredScores.reduce((a, b) => a + Number(b.score), 0) / qTotal).toFixed(1) : '0.0';
-  const qQuantityAll = qTotal ? ((qFilteredScores.filter((s) => s.grade >= 3).length / qTotal) * 100).toFixed(1) : '0.0';
-  const qQualityAll = qTotal ? ((qFilteredScores.filter((s) => s.grade >= 4).length / qTotal) * 100).toFixed(1) : '0.0';
+  const qTotal = qStudentResults.length;
+  const qAvgAll = qTotal ? (qStudentResults.reduce((a, b) => a + Number(b.score), 0) / qTotal).toFixed(1) : '0.0';
+  const qQuantityAll = qTotal ? ((qStudentResults.filter((s) => s.grade >= 3).length / qTotal) * 100).toFixed(1) : '0.0';
+  const qQualityAll = qTotal ? ((qStudentResults.filter((s) => s.grade >= 4).length / qTotal) * 100).toFixed(1) : '0.0';
 
   // Actions
   async function unlockSubmission(id) {
