@@ -482,3 +482,86 @@ export function isBsqAllowedForClassAndSubject(className, subject) {
     s.includes('fransız')
   );
 }
+
+
+export function isSplitAllowedSubject(subjectName = '') {
+  return /(xarici dil|ingilis|rus dili|alman|frans|ərəb|fars|ispan|fiziki tərbiyə|bədən tərbiyəsi)/i.test(String(subjectName || ''));
+}
+
+export function normalizeEvalTitle(title = '') {
+  return String(title || '').trim().toUpperCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ');
+}
+
+export function mergeSubgroupSubmissions(subs = [], allScores = []) {
+  const normCls = (v = '') => String(v || '').trim().toLowerCase().replace(/\s+/g, '');
+  const groups = new Map();
+
+  subs.forEach((sub) => {
+    const subj = sub.subject || '';
+    const isSplit = isSplitAllowedSubject(subj);
+    const normTitle = normalizeEvalTitle(sub.ksq_periods?.title || 'KSQ');
+    const sem = Number(sub.ksq_periods?.semester || 1);
+    const evalType = sub.ksq_periods?.eval_type || 'KSQ';
+    const key = isSplit
+      ? `SPLIT__${normCls(sub.class_name)}__${subj}__${evalType}__${normTitle}__${sem}`
+      : `SINGLE__${sub.id}`;
+
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(sub);
+  });
+
+  const mergedRows = [];
+  for (const [, groupSubs] of groups.entries()) {
+    const primary = groupSubs[0];
+    const isSplit = isSplitAllowedSubject(primary.subject || '');
+    const subIdSet = new Set(groupSubs.map((s) => s.id));
+    const teacherNames = [...new Set(groupSubs.map((s) => s.profiles?.full_name).filter(Boolean))];
+    const confirmedSubs = groupSubs.filter((s) => Boolean(s.confirmed_at));
+    const allConfirmed = confirmedSubs.length === groupSubs.length && groupSubs.length > 0;
+    const isMerged = isSplit && groupSubs.length >= 2 && allConfirmed;
+
+    // Collect scores from all submissions in this group, deduplicating by student_id
+    const rawScores = allScores.filter(
+      (sc) =>
+        subIdSet.has(sc.submission_id) ||
+        groupSubs.some(
+          (s) =>
+            normCls(sc.ksq_submissions?.class_name) === normCls(s.class_name) &&
+            sc.ksq_submissions?.subject === s.subject &&
+            sc.ksq_submissions?.ksq_period_id === s.ksq_period_id
+        )
+    );
+
+    const byStudent = new Map();
+    rawScores.forEach((sc) => {
+      const stKey = sc.student_id || sc.students?.id || sc.id;
+      const existing = byStudent.get(stKey);
+      if (!existing) {
+        byStudent.set(stKey, sc);
+      } else {
+        // Prefer graded score over absent/empty, or newer confirmation
+        const exGraded = !existing.is_absent && existing.score !== null && existing.score !== undefined;
+        const curGraded = !sc.is_absent && sc.score !== null && sc.score !== undefined;
+        if (!exGraded && curGraded) byStudent.set(stKey, sc);
+      }
+    });
+    const mergedScores = Array.from(byStudent.values());
+    const dates = groupSubs.map((s) => s.ksq_periods?.ksq_date).filter(Boolean).sort();
+
+    mergedRows.push({
+      ...primary,
+      _groupSubs: groupSubs,
+      _mergedSubIds: Array.from(subIdSet),
+      _mergedPeriodIds: [...new Set(groupSubs.map((s) => s.ksq_period_id).filter(Boolean))],
+      _mergedScores: mergedScores,
+      _teacherNames: teacherNames,
+      _isSplit: isSplit,
+      _isMerged: isMerged,
+      _groupCount: groupSubs.length,
+      _confirmedCount: confirmedSubs.length,
+      _displayDate: dates[dates.length - 1] || primary.ksq_periods?.ksq_date || '—',
+    });
+  }
+
+  return mergedRows.sort((a, b) => (a._displayDate || '').localeCompare(b._displayDate || ''));
+}

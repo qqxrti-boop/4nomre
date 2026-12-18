@@ -19,6 +19,7 @@ import {
   computeUnifiedClassMatrix,
   computeStudentDevelopmentMap,
   isBsqGradeAllowed,
+  mergeSubgroupSubmissions,
 } from '../../lib/analytics';
 import {
   ShieldCheck, LogOut, BarChart3, Award, Layers, Users, BookOpen,
@@ -1138,10 +1139,17 @@ export default function DirectorPanel() {
             const subjMap = {};
             (activeClsGroup?.items || []).forEach((s) => {
               const key = s.subject || 'Digər';
-              if (!subjMap[key]) subjMap[key] = { subject: key, teacherName: s.profiles?.full_name || 'Müəllim', items: [] };
+              if (!subjMap[key]) subjMap[key] = { subject: key, teacherNames: new Set(), items: [] };
+              if (s.profiles?.full_name) subjMap[key].teacherNames.add(s.profiles.full_name);
               subjMap[key].items.push(s);
             });
-            const subjGroups = Object.values(subjMap).sort((a, b) => a.subject.localeCompare(b.subject, 'az'));
+            const subjGroups = Object.values(subjMap)
+              .map((sg) => ({
+                subject: sg.subject,
+                teacherName: Array.from(sg.teacherNames).join(' + ') || 'Müəllim',
+                mergedItems: mergeSubgroupSubmissions(sg.items, scores),
+              }))
+              .sort((a, b) => a.subject.localeCompare(b.subject, 'az'));
 
             return (
               <div className="space-y-4">
@@ -1187,7 +1195,7 @@ export default function DirectorPanel() {
                             <span className="font-bold text-sm text-[#172B4D]">{sg.subject}</span>
                             <span className="text-xs text-slate-500">• {sg.teacherName}</span>
                           </div>
-                          <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold">{sg.items.length} summativ</span>
+                          <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold">{sg.mergedItems.length} summativ</span>
                         </div>
                         <div className="overflow-x-auto">
                           <table className="w-full text-left text-xs">
@@ -1202,19 +1210,28 @@ export default function DirectorPanel() {
                               </tr>
                             </thead>
                             <tbody className="divide-y">
-                              {sg.items.sort((a, b) => (a.ksq_periods?.ksq_date || '').localeCompare(b.ksq_periods?.ksq_date || '')).map((sub) => {
-                                const subScores = scores.filter((sc) => sc.submission_id === sub.id || (sc.ksq_submissions?.class_name === sub.class_name && sc.ksq_submissions?.subject === sub.subject && sc.ksq_submissions?.ksq_period_id === sub.ksq_period_id));
+                              {sg.mergedItems.map((sub) => {
+                                const subScores = sub._mergedScores || [];
                                 const graded = subScores.filter((sc) => !sc.is_absent && sc.score !== null && sc.score !== undefined);
                                 const avg = graded.length ? (graded.reduce((acc, cur) => acc + Number(cur.score), 0) / graded.length).toFixed(1) : '—';
-                                const isSubLocked = sub.confirmed_at && Date.now() > (sub.unlocked_until ? new Date(sub.unlocked_until).getTime() : 0);
+                                const isSubLocked = sub._groupSubs.every((gs) => gs.confirmed_at && Date.now() > (gs.unlocked_until ? new Date(gs.unlocked_until).getTime() : 0));
                                 const evalType = sub.ksq_periods?.eval_type || 'KSQ';
                                 return (
-                                  <tr key={sub.id} className="hover:bg-[#F4F7FB]/50">
+                                  <tr key={sub._mergedSubIds.join('_')} className="hover:bg-[#F4F7FB]/50">
                                     <td className="py-2.5 px-4">
                                       <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold mr-2 ${evalType === 'BSQ' ? 'bg-amber-100 text-amber-800' : 'bg-indigo-50 text-indigo-700'}`}>{evalType}</span>
                                       <span className="font-bold text-[#172B4D]">{sub.ksq_periods?.title || 'KSQ'}</span>
+                                      {sub._isMerged ? (
+                                        <span className="ml-2 inline-block px-2 py-0.5 rounded-full bg-emerald-100 text-[#159B75] text-[10px] font-bold">
+                                          Birləşdirilib ({sub._groupCount} qrup)
+                                        </span>
+                                      ) : sub._isSplit ? (
+                                        <span className="ml-2 inline-block px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-bold">
+                                          {sub._confirmedCount}/{Math.max(2, sub._groupCount)} qrup təsdiqləyib
+                                        </span>
+                                      ) : null}
                                     </td>
-                                    <td className="py-2.5 px-3 font-mono text-slate-600">{sub.ksq_periods?.ksq_date || '—'}</td>
+                                    <td className="py-2.5 px-3 font-mono text-slate-600">{sub._displayDate || '—'}</td>
                                     <td className="py-2.5 px-3 text-center font-bold text-[#172B4D]">{subScores.length}</td>
                                     <td className="py-2.5 px-3 text-center font-bold text-indigo-600">{avg}</td>
                                     <td className="py-2.5 px-3 text-center">

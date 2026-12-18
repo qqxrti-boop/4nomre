@@ -698,7 +698,7 @@ export default function TeacherDashboard() {
         return [...others, ...liveRows];
       });
       if (shouldConfirm) {
-        showToast('Qiymətləndirmə yekun təsdiqləndi (24 saat redaktə pəncərəsi aktivdir)');
+        showToast(isSplitAllowedSubject(entrySubject) ? 'Qrup nəticəsi təsdiqləndi. Digər müəllim də təsdiq etdikdə KSQ-lər avtomatik birləşdiriləcək.' : 'Qiymətləndirmə yekun təsdiqləndi (24 saat redaktə pəncərəsi aktivdir)');
         setShowConfirmModal(false);
         await loadCurrentSubmission();
         await refreshAll();
@@ -1087,6 +1087,11 @@ export default function TeacherDashboard() {
             <p className="text-xs text-slate-600">
               <strong>{entryClass}</strong> sinfi • <strong>{entrySubject}</strong> fənni üzrə qiymətləndirməni təsdiqləməyə hazırsınız. Təsdiqdən sonra 24 saat ərzində düzəliş etmək mümkün olacaq, sonra cədvəl avtomatik kilidlənəcək.
             </p>
+            {isSplitAllowedSubject(entrySubject) && (
+              <div className="bg-blue-50 border border-blue-200 text-[#172B4D] rounded-xl p-3 text-xs leading-relaxed">
+                <strong>Bölünmüş qrup rejimi ({entrySubject}):</strong> Yalnız öz qrupunuzdakı şagirdlərə bal yazıb (məsələn, 10 şagird) dərhal təsdiq edə bilərsiniz. Digər müəllim də öz qrupunu təsdiq etdikdə hər iki KSQ avtomatik birləşdiriləcək.
+              </div>
+            )}
             <div className="grid grid-cols-3 gap-2 bg-[#F4F7FB] p-3 rounded-xl text-center text-xs">
               <div><div className="text-slate-500">Yazılıb</div><div className="font-bold text-[#159B75]">{gradedEntryList.length}</div></div>
               <div><div className="text-slate-500">Qayıb</div><div className="font-bold text-amber-600">{absentEntryList.length}</div></div>
@@ -1832,7 +1837,11 @@ export default function TeacherDashboard() {
                         </div>
                       </div>
 
-                      {currentSubmission && (!currentSubmission.confirmed_at || (gradedEntryList.length + absentEntryList.length) < entryStudents.length) && (
+                      {isSplitAllowedSubject(entrySubject) ? (
+                        <div className="bg-blue-50 border border-blue-200 px-3.5 py-2 rounded-xl text-xs font-semibold text-[#172B4D]">
+                          Bölünmüş qrup ({entrySubject}): {gradedEntryList.length + absentEntryList.length} / {entryStudents.length} şagird doldurulub. Öz qrupunuzu yazıb birbaşa təsdiq edə bilərsiniz; digər müəllim də təsdiq etdikdə nəticələr avtomatik birləşdiriləcək.
+                        </div>
+                      ) : currentSubmission && (!currentSubmission.confirmed_at || (gradedEntryList.length + absentEntryList.length) < entryStudents.length) && (
                         <div className="bg-rose-50 border border-rose-200 px-3.5 py-2 rounded-xl text-xs font-semibold text-rose-700">
                           Diqqət: Bu KSQ yarımçıq qalıb ({gradedEntryList.length + absentEntryList.length} / {entryStudents.length} şagird doldurulub). Bütün şagirdləri tamamlayıb təsdiq edin.
                         </div>

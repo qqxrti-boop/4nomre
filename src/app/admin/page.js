@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import * as XLSX from 'xlsx';
 import { supabase, formatDuration } from '../../lib/supabase';
-import { isBsqGradeAllowed, calculateGradeWithRules, computeSemesterResult, DEFAULT_RULES } from '../../lib/analytics';
+import { isBsqGradeAllowed, calculateGradeWithRules, computeSemesterResult, DEFAULT_RULES, mergeSubgroupSubmissions, isSplitAllowedSubject } from '../../lib/analytics';
 import {
   ShieldCheck, LogOut, LockKeyhole, CalendarDays, Users,
   UploadCloud, Download, History, Settings, MessageSquare,
@@ -715,12 +715,16 @@ export default function DedicatedAdminPanel() {
   }
 
   function getModalResults() {
-    const matchingScores = visibleScores.filter((sc) => {
+    const rawMatches = visibleScores.filter((sc) => {
       const c = sc.ksq_submissions?.class_name || sc.students?.class_name;
       if (c !== resClass) return false;
       if (resSubject !== 'ALL' && sc.ksq_submissions?.subject !== resSubject) return false;
       if (resKsqId !== 'ALL') {
-        if (resKsqId.includes(':::')) {
+        if (resKsqId.startsWith('MULTI:::')) {
+          const idPart = resKsqId.slice('MULTI:::'.length).split(':::')[0];
+          const idSet = new Set(idPart.split(',').filter(Boolean));
+          if (!idSet.has(sc.ksq_submissions?.ksq_period_id)) return false;
+        } else if (resKsqId.includes(':::')) {
           const [pId, pSubj] = resKsqId.split(':::');
           if (sc.ksq_submissions?.ksq_period_id !== pId) return false;
           if (pSubj && sc.ksq_submissions?.subject !== pSubj) return false;
@@ -730,6 +734,22 @@ export default function DedicatedAdminPanel() {
       }
       return true;
     });
+    // Deduplicate by student_id when viewing a merged split-subject KSQ
+    let matchingScores = rawMatches;
+    if (resKsqId !== 'ALL' && resKsqId.startsWith('MULTI:::')) {
+      const byStud = new Map();
+      rawMatches.forEach((sc) => {
+        const k = sc.student_id || sc.students?.id || sc.id;
+        const ex = byStud.get(k);
+        if (!ex) byStud.set(k, sc);
+        else {
+          const exG = !ex.is_absent && ex.score !== null && ex.score !== undefined;
+          const curG = !sc.is_absent && sc.score !== null && sc.score !== undefined;
+          if (!exG && curG) byStud.set(k, sc);
+        }
+      });
+      matchingScores = Array.from(byStud.values());
+    }
     return { matchingScores };
   }
 
@@ -1934,14 +1954,21 @@ export default function DedicatedAdminPanel() {
 
             const activeClsGroup = classGroups.find((g) => g.className === selectedSubClass) || classGroups[0] || null;
 
-            // Group active class submissions by subject
+            // Group active class submissions by subject & merge split-group KSQs (e.g. Xarici dil)
             const subjMap = {};
             (activeClsGroup?.items || []).forEach((s) => {
               const key = s.subject || 'Digər';
-              if (!subjMap[key]) subjMap[key] = { subject: key, teacherName: s.profiles?.full_name || 'Müəllim', items: [] };
+              if (!subjMap[key]) subjMap[key] = { subject: key, teacherNames: new Set(), items: [] };
+              if (s.profiles?.full_name) subjMap[key].teacherNames.add(s.profiles.full_name);
               subjMap[key].items.push(s);
             });
-            const subjGroups = Object.values(subjMap).sort((a, b) => a.subject.localeCompare(b.subject, 'az'));
+            const subjGroups = Object.values(subjMap)
+              .map((sg) => ({
+                subject: sg.subject,
+                teacherName: Array.from(sg.teacherNames).join(' + ') || 'Müəllim',
+                mergedItems: mergeSubgroupSubmissions(sg.items, allScores),
+              }))
+              .sort((a, b) => a.subject.localeCompare(b.subject, 'az'));
 
             return (
               <div className="space-y-4">
@@ -2001,7 +2028,7 @@ export default function DedicatedAdminPanel() {
                             <span className="text-xs text-slate-500">• {sg.teacherName}</span>
                           </div>
                           <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold">
-                            {sg.items.length} summativ
+                            {sg.mergedItems.length} summativ
                           </span>
                         </div>
                         <div className="overflow-x-auto">
@@ -2018,23 +2045,16 @@ export default function DedicatedAdminPanel() {
                               </tr>
                             </thead>
                             <tbody className="divide-y">
-                              {sg.items
-                                .sort((a, b) => (a.ksq_periods?.ksq_date || '').localeCompare(b.ksq_periods?.ksq_date || ''))
-                                .map((sub) => {
-                                  const subScores = allScores.filter(
-                                    (sc) =>
-                                      sc.ksq_submissions?.class_name === sub.class_name &&
-                                      sc.ksq_submissions?.subject === sub.subject &&
-                                      sc.ksq_submissions?.ksq_period_id === sub.ksq_period_id
-                                  );
+                              {sg.mergedItems.map((sub) => {
+                                  const subScores = sub._mergedScores || [];
                                   const graded = subScores.filter((sc) => !sc.is_absent && sc.score !== null && sc.score !== undefined);
                                   const avg = graded.length ? (graded.reduce((acc, cur) => acc + Number(cur.score), 0) / graded.length).toFixed(1) : '—';
                                   const untilMs = sub.unlocked_until ? new Date(sub.unlocked_until).getTime() : 0;
-                                  const isSubLocked = sub.confirmed_at && nowMs > untilMs;
+                                  const isSubLocked = sub._groupSubs.every((gs) => gs.confirmed_at && nowMs > (gs.unlocked_until ? new Date(gs.unlocked_until).getTime() : 0));
                                   const evalType = sub.ksq_periods?.eval_type || 'KSQ';
                                   const semLabel = `${sub.ksq_periods?.semester || 1}-ci yarımil`;
                                   return (
-                                    <tr key={sub.id} className="hover:bg-[#F4F7FB]/50">
+                                    <tr key={sub._mergedSubIds.join('_')} className="hover:bg-[#F4F7FB]/50">
                                       <td className="py-2.5 px-4">
                                         <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold mr-2 ${
                                           evalType === 'BSQ' ? 'bg-amber-100 text-amber-800' : 'bg-indigo-50 text-indigo-700'
@@ -2042,9 +2062,18 @@ export default function DedicatedAdminPanel() {
                                           {evalType}
                                         </span>
                                         <span className="font-bold text-[#172B4D]">{sub.ksq_periods?.title || 'KSQ'}</span>
+                                        {sub._isMerged ? (
+                                          <span className="ml-2 inline-block px-2 py-0.5 rounded-full bg-emerald-100 text-[#159B75] text-[10px] font-bold">
+                                            Birləşdirilib ({sub._groupCount} qrup)
+                                          </span>
+                                        ) : sub._isSplit ? (
+                                          <span className="ml-2 inline-block px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-bold">
+                                            {sub._confirmedCount}/{Math.max(2, sub._groupCount)} qrup təsdiqləyib
+                                          </span>
+                                        ) : null}
                                       </td>
                                       <td className="py-2.5 px-3 text-slate-600">{semLabel}</td>
-                                      <td className="py-2.5 px-3 font-mono text-slate-600">{sub.ksq_periods?.ksq_date || '—'}</td>
+                                      <td className="py-2.5 px-3 font-mono text-slate-600">{sub._displayDate || '—'}</td>
                                       <td className="py-2.5 px-3 text-center font-bold text-[#172B4D]">{subScores.length}</td>
                                       <td className="py-2.5 px-3 text-center font-bold text-indigo-600">{avg}</td>
                                       <td className="py-2.5 px-3 text-center">
@@ -2060,7 +2089,7 @@ export default function DedicatedAdminPanel() {
                                           onClick={() => {
                                             setResClass(sub.class_name);
                                             setResSubject(sub.subject);
-                                            setResKsqId(sub.ksq_period_id || 'ALL');
+                                            setResKsqId(sub._mergedPeriodIds.length > 1 ? `MULTI:::${sub._mergedPeriodIds.join(',')}:::${sub.subject}` : (sub.ksq_period_id || 'ALL'));
                                             setShowResultsModal(true);
                                           }}
                                           className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold border border-indigo-200 transition"
